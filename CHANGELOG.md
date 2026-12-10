@@ -13,6 +13,18 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+### Changed
+- **Updated Ghostty, Sparkle, and website Wrangler dependencies.** Upgraded `libghostty-spm` to `2.2.2026120701` (with `font-thicken` defaulting to off for cleaner Latin and CJK strokes), `Sparkle` to `2.10.1`, and `wrangler` to `4.172.1`.
+
+### Fixed
+- **Server status no longer holds on to every reading it took.** Finished SSH command channels in `NSRemoteShell` are now released immediately in the event loop instead of accumulating until the connection closes.
+- **Tamio no longer leaks session memory over days on quiet links.** `NSRemoteShell` now shuts down the underlying socket before `libssh2_session_free` after sending disconnect, preventing `EAGAIN` timeouts from stranding closed sessions and channels in memory.
+- **Opening Servers on macOS 15 no longer crashes** when AppKit lays out custom Lucide toolbar menu icons, by pinning `RXIcon.appKitImage` to `.medium` symbol scale.
+- **Fixed a debug-only `CFString` retain leak in `AES.swift`** by taking a retained value from `IORegistryEntryCreateCFProperty`.
+- **iOS iCloud KVS sync now refreshes before reading and recognizes App Store builds.** Added `SyncTransport.refresh()` before `CloudSync.sync()` reads and handled `SC_Info` bundles without `embedded.mobileprovision`.
+- **Username-less SSH identities no longer show "Unknown Error" in `RDIdentity.shortDescription()`** and instead format their auth description and comment.
+- **Returning to Tamio on iOS no longer reconnects every server from scratch.** Entering the background pauses `LiveStatusCenter` and `MonitorCenter` polling without tearing down active `MonitorSession` connections or discarding cached readings.
+
 ## [0.8.0] - 2026-12-08
 
 ### Changed
