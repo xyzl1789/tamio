@@ -79,7 +79,7 @@ public struct WhatsNewRelease: Identifiable, Sendable {
 
 public enum WhatsNewCatalog {
     public static var currentAppVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.8.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.8.1"
     }
 
     public static func releaseNotesURL(for version: String = currentAppVersion) -> URL {
@@ -100,6 +100,44 @@ public enum WhatsNewCatalog {
 
     public static var releases: [WhatsNewRelease] {
         [
+            WhatsNewRelease(
+                version: "0.8.1",
+                releaseNotesURL: releaseNotesURL(for: "0.8.1"),
+                features: [
+                    WhatsNewFeature(
+                        id: "ssh-memory-leaks-fix",
+                        symbol: "memorychip",
+                        tint: .green,
+                        title: String(localized: "Long-Running SSH Memory Leak Fixes"),
+                        description: String(localized: "Fixed two libssh2 memory leaks in NSRemoteShell by releasing finished command channels immediately and shutting down quiet-link sockets before freeing sessions, plus fixed a debug AES CFString retain leak."),
+                        platform: .all
+                    ),
+                    WhatsNewFeature(
+                        id: "ios-background-pause-sync",
+                        symbol: "icloud.and.arrow.down",
+                        tint: .blue,
+                        title: String(localized: "Seamless iOS Resume & App Store iCloud Sync"),
+                        description: String(localized: "Returning from the background pauses live-status polling without tearing down sessions or clearing cached metrics, iCloud KVS refreshes before reading and recognizes App Store builds, and username-less SSH keys display clear auth descriptions."),
+                        platform: .iOS
+                    ),
+                    WhatsNewFeature(
+                        id: "macos15-symbol-crash-fix",
+                        symbol: "sparkles.rectangle.stack",
+                        tint: .orange,
+                        title: String(localized: "macOS 15 Toolbar Stability & Core Updates"),
+                        description: String(localized: "Pinned custom Lucide toolbar symbol icons to Medium scale to prevent macOS 15 crashes when opening Servers, updated Sparkle to 2.10.1, and refreshed iCloud KVS before each sync round."),
+                        platform: .macOS
+                    ),
+                    WhatsNewFeature(
+                        id: "ghostty-engine-update-081",
+                        symbol: "terminal.fill",
+                        tint: .indigo,
+                        title: String(localized: "Updated Ghostty Terminal Engine"),
+                        description: String(localized: "Upgraded libghostty-spm to 2.2.2026120701 with font-thicken defaulting to off for crisper Latin and CJK strokes, alongside improved SSH identity labels across macOS and iOS."),
+                        platform: .all
+                    ),
+                ]
+            ),
             WhatsNewRelease(
                 version: "0.8.0",
                 releaseNotesURL: releaseNotesURL(for: "0.8.0"),

@@ -24160,6 +24160,40 @@
         }
       }
     },
+    "Fixed two libssh2 memory leaks in NSRemoteShell by releasing finished command channels immediately and shutting down quiet-link sockets before freeing sessions, plus fixed a debug AES CFString retain leak." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fixed two libssh2 memory leaks in NSRemoteShell by releasing finished command channels immediately and shutting down quiet-link sockets before freeing sessions, plus fixed a debug AES CFString retain leak."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NSRemoteShell で完了済みコマンドチャネルを即座に解放し、無応答リンクのソケットを終了してからセッションを解放することで 2 件の libssh2 メモリリークを修正し、さらに Debug ビルドの AES CFString 保持リークも解消しました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NSRemoteShell에서 완료된 명령 채널을 즉시 해제하고 응답 없는 링크의 소켓을 닫은 뒤 세션을 해제해 libssh2 메모리 누수 2건을 수정했으며, 디버그 빌드의 AES CFString 참조 누수도 함께 해결했습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修复 NSRemoteShell 中两处 libssh2 内存泄漏：事件循环立即释放已完成命令通道，并在静默断链释放会话前主动关闭底层 Socket；同时修复 Debug 构建下 AES 的 CFString 引用泄漏。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修復 NSRemoteShell 中兩處 libssh2 記憶體洩漏：事件迴圈立即釋放已完成指令通道，並在靜默斷鏈釋放工作階段前主動關閉底層 Socket；同時修復 Debug 建置下 AES 的 CFString 參照洩漏。"
+          }
+        }
+      }
+    },
     "Fleet Health" : {
       "localizations" : {
         "en" : {
@@ -33130,6 +33164,40 @@
         }
       }
     },
+    "Long-Running SSH Memory Leak Fixes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Long-Running SSH Memory Leak Fixes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長時間稼働時の SSH メモリリークを修正"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "장시간 실행 SSH 메모리 누수 수정"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修复长时间运行 SSH 内存泄漏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修復長時間執行 SSH 記憶體洩漏"
+          }
+        }
+      }
+    },
     "Lower CPU & Memory Footprint Across Sessions" : {
       "localizations" : {
         "en" : {
@@ -33160,6 +33228,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更低的跨工作階段 CPU 與記憶體佔用"
+          }
+        }
+      }
+    },
+    "macOS 15 Toolbar Stability & Core Updates" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 15 Toolbar Stability & Core Updates"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 15 ツールバーの安定性向上とコア更新"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 15 툴바 안정성 및 코어 업데이트"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 15 工具栏稳定性与核心更新"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 15 工具列穩定性與核心更新"
           }
         }
       }
@@ -41563,6 +41665,40 @@
         }
       }
     },
+    "Pinned custom Lucide toolbar symbol icons to Medium scale to prevent macOS 15 crashes when opening Servers, updated Sparkle to 2.10.1, and refreshed iCloud KVS before each sync round." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pinned custom Lucide toolbar symbol icons to Medium scale to prevent macOS 15 crashes when opening Servers, updated Sparkle to 2.10.1, and refreshed iCloud KVS before each sync round."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カスタム Lucide ツールバーシンボルを Medium スケールに固定して macOS 15 でサーバー一覧を開く際のクラッシュを防止し、Sparkle を 2.10.1 に更新、さらに各同期ラウンド前に iCloud KVS をリフレッシュするようにしました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "커스텀 Lucide 툴바 심볼 아이콘을 Medium 크기로 고정해 macOS 15에서 서버 목록을 열 때 발생하는 충돌을 방지하고, Sparkle을 2.10.1로 업데이트했으며 매 동기화 전에 iCloud KVS를 새로고침합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为自定义 Lucide 工具栏符号显式固定 Medium 缩放以修复 macOS 15 打开服务器列表崩溃的问题，将 Sparkle 升级至 2.10.1，并在每轮同步读取前主动刷新 iCloud KVS。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "為自訂 Lucide 工具列符號明確固定 Medium 縮放以修復 macOS 15 開啟伺服器列表當機的問題，將 Sparkle 升級至 2.10.1，並在每輪同步讀取前主動重新整理 iCloud KVS。"
+          }
+        }
+      }
+    },
     "Pinpoint top CPU/memory consumers, zombie processes, swap thrashing, and I/O wait hotspots." : {
       "localizations" : {
         "en" : {
@@ -47411,6 +47547,40 @@
         }
       }
     },
+    "Returning from the background pauses live-status polling without tearing down sessions or clearing cached metrics, iCloud KVS refreshes before reading and recognizes App Store builds, and username-less SSH keys display clear auth descriptions." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Returning from the background pauses live-status polling without tearing down sessions or clearing cached metrics, iCloud KVS refreshes before reading and recognizes App Store builds, and username-less SSH keys display clear auth descriptions."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "バックグラウンド移行時に接続を切断せずライブステータスのポーリングのみを一時停止してキャッシュ指標を保持し、iCloud KVS の読み込み前リフレッシュと App Store ビルド判定に対応しました。ユーザー名のない SSH 鍵も認証方式を明瞭に表示します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "백그라운드 전환 시 세션을 끊거나 캐시된 지표를 지우지 않고 실시간 상태 폴링만 일시 중지하며, iCloud KVS 읽기 전 새로고침과 App Store 빌드 인식을 지원합니다. 사용자 이름이 없는 SSH 키도 인증 설명을 명확하게 표시합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "进入后台仅暂停实时状态轮询而不拆断会话或清空缓存指标，切回前台不再整批重连；iCloud KVS 读取前自动刷新并兼容 App Store 签名包；无用户名 SSH 密钥也改为显示清晰的认证方式描述。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "進入背景僅暫停即時狀態輪詢而不拆斷工作階段或清空快取指標，切回前景不再整批重連；iCloud KVS 讀取前自動重新整理並相容 App Store 簽章套件；無使用者名稱的 SSH 金鑰也改為顯示清晰的認證方式描述。"
+          }
+        }
+      }
+    },
     "Revert" : {
       "localizations" : {
         "en" : {
@@ -48597,6 +48767,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "執行…"
+          }
+        }
+      }
+    },
+    "Seamless iOS Resume & App Store iCloud Sync" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seamless iOS Resume & App Store iCloud Sync"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS バックグラウンド復帰の高速化と App Store iCloud 同期"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "매끄러운 iOS 백그라운드 복귀 및 App Store iCloud 동기화"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 无缝切回与 App Store iCloud 同步"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 無縫切回與 App Store iCloud 同步"
           }
         }
       }
@@ -62589,6 +62793,40 @@
         }
       }
     },
+    "Updated Ghostty Terminal Engine" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updated Ghostty Terminal Engine"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ghostty ターミナルエンジンを更新"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ghostty 터미널 엔진 업데이트"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ghostty 终端引擎升级"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ghostty 終端機引擎升級"
+          }
+        }
+      }
+    },
     "Updated just now" : {
       "localizations" : {
         "en" : {
@@ -62789,6 +63027,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在更新伺服器…"
+          }
+        }
+      }
+    },
+    "Upgraded libghostty-spm to 2.2.2026120701 with font-thicken defaulting to off for crisper Latin and CJK strokes, alongside improved SSH identity labels across macOS and iOS." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upgraded libghostty-spm to 2.2.2026120701 with font-thicken defaulting to off for crisper Latin and CJK strokes, alongside improved SSH identity labels across macOS and iOS."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "libghostty-spm を 2.2.2026120701 に更新し、欧文・CJK 文字をより鮮明に描画するため font-thicken の既定値をオフに変更しました。macOS・iOS 双方で SSH ID の表示ラベルも改善しています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "libghostty-spm을 2.2.2026120701로 업그레이드하고 라틴 및 CJK 글꼴을 더 선명하게 렌더링하도록 font-thicken 기본값을 끄기로 변경했으며, macOS와 iOS 전반의 SSH 인증 정보 표시도 개선했습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 libghostty-spm 升级至 2.2.2026120701，默认关闭 font-thicken 以获得更锐利的中英文笔画表现，并同步改进 macOS 与 iOS 端的 SSH 身份标签显示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將 libghostty-spm 升級至 2.2.2026120701，預設關閉 font-thicken 以獲得更銳利的中英文筆畫表現，並同步改進 macOS 與 iOS 端的 SSH 身分標籤顯示。"
           }
         }
       }
