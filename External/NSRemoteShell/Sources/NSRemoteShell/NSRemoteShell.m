@@ -258,18 +258,20 @@ static NSString *NSRemoteShellHostKeyTypeName(int type) {
         [self unsafeKeepAliveCheck];
         [self unsafeDispatchSourceMakeDecision];
         NSMutableArray *newArray = [[NSMutableArray alloc] init];
+        // Written out rather than as a do { } while (0) macro: a `continue`
+        // inside one only leaves the do, so every finished channel was kept,
+        // with everything it had printed, until the connection closed.
         for (id<NSRemoteOperableObject> object in [self.operableObjects copy]) {
-#define NSRemoteOperableObjectCheck(OBJECT) \
-do { \
-if (!(OBJECT)) { continue; } \
-if (![(OBJECT) unsafeInsanityCheckAndReturnDidSuccess]) { \
-[(OBJECT) unsafeDisconnectAndPrepareForRelease]; \
-continue; \
-} \
-} while (0);
-            NSRemoteOperableObjectCheck(object);
+            if (!object) { continue; }
+            if (![object unsafeInsanityCheckAndReturnDidSuccess]) {
+                [object unsafeDisconnectAndPrepareForRelease];
+                continue;
+            }
             [object unsafeCallNonblockingOperations];
-            NSRemoteOperableObjectCheck(object);
+            if (![object unsafeInsanityCheckAndReturnDidSuccess]) {
+                [object unsafeDisconnectAndPrepareForRelease];
+                continue;
+            }
             [newArray addObject:object];
         }
         self.operableObjects = newArray;
@@ -1089,6 +1091,16 @@ continue; \
     while (libssh2_session_disconnect(session, "closed by client") == LIBSSH2_ERROR_EAGAIN) {
         if ([date timeIntervalSinceNow] < 0) { break; }
         usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
+    }
+    // Nothing more is wanted from the server. Freeing closes each channel
+    // still open, and closing waits for the server's reply; on a link that
+    // went quiet (the Mac slept, the network changed) that reply never comes,
+    // the loop below gives up, and the whole session, about 96 KB, leaks on
+    // every reconnect. With the socket shut, libssh2 sees the link closed and
+    // frees everything at once. The disconnect message, if it went out, is
+    // still delivered before the FIN.
+    if (self.associatedSocket > 0) {
+        shutdown(self.associatedSocket, SHUT_RDWR);
     }
     while (libssh2_session_free(session) == LIBSSH2_ERROR_EAGAIN) {
         if ([date timeIntervalSinceNow] < 0) { break; }
