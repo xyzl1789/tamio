@@ -167,6 +167,8 @@ struct TamioMobileApp: App {
                 switch phase {
                 case .active:
                     LiveStatusCenter.shared.setWindowVisible(true)
+                    LiveStatusCenter.shared.setPaused(false)
+                    MonitorCenter.shared.setPaused(false)
                     LiveStatusCenter.shared.setApplicationActive(true)
                 case .inactive:
                     // Keep active sessions alive across transient interruptions
@@ -175,7 +177,8 @@ struct TamioMobileApp: App {
                     LiveStatusCenter.shared.setApplicationActive(false)
                 case .background:
                     LiveStatusCenter.shared.setApplicationActive(false)
-                    LiveStatusCenter.shared.setWindowVisible(false)
+                    LiveStatusCenter.shared.setPaused(true)
+                    MonitorCenter.shared.setPaused(true)
                 @unknown default:
                     break
                 }

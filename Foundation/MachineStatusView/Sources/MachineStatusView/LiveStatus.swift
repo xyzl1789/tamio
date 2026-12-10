@@ -33,6 +33,7 @@ public final class LiveStatusCenter: ObservableObject {
     private var leasedUntil: [RDMachine.ID: Date] = [:]
     private var leaseTimer: Task<Void, Never>?
     private var windowVisible = true
+    private var paused = false
     private var cancellables = Set<AnyCancellable>()
     private let slots = BackgroundMonitorSlots(limit: 6)
 
@@ -105,6 +106,17 @@ public final class LiveStatusCenter: ObservableObject {
             for session in sessions.values {
                 session.reevaluateRefreshDelay()
             }
+        }
+    }
+
+    /// Suspends polling on existing sessions without closing them or discarding
+    /// their cached readings (used on iOS background/foreground switches so
+    /// returning to the app never flashes every card back to "Connecting…").
+    public func setPaused(_ paused: Bool) {
+        guard self.paused != paused else { return }
+        self.paused = paused
+        for session in sessions.values {
+            session.setPaused(paused)
         }
     }
 
@@ -230,9 +242,11 @@ public final class LiveStatusCenter: ObservableObject {
     private func makeSession(for machine: RDMachine) -> MonitorSession {
         let identity = TamioStore.shared.associatedIdentity(for: machine)
         startedFrom[machine.id] = Fingerprint(machine, identity)
-        return MonitorSession(
+        let session = MonitorSession(
             machine: machine, identity: identity, recordsConnection: false, detailed: false, backgroundSlots: slots
         )
+        if paused { session.setPaused(true) }
+        return session
     }
 }
 

@@ -153,6 +153,14 @@ public final class MonitorSession: ObservableObject, Identifiable, Equatable {
     private let workQueue: DispatchQueue
     private let shutdownState = OSAllocatedUnfairLock(initialState: false)
 
+    private struct PauseState: Sendable {
+        var paused = false
+        var waiters: [CheckedContinuation<Void, Never>] = []
+    }
+
+    private let pauseState = OSAllocatedUnfairLock(initialState: PauseState())
+    private var isPaused: Bool { pauseState.withLock { $0.paused } }
+
     /// What the session reads each round. A monitor page reads everything;
     /// the quiet sessions behind the cards read the summary, and the whole
     /// while the inspector (which shows disk I/O, TCP and addresses) holds
@@ -196,11 +204,48 @@ public final class MonitorSession: ObservableObject, Identifiable, Equatable {
     }
 
     @MainActor func prioritizeRefreshIfNeeded() {
-        guard !isRefreshing, !refreshRequested, needsFreshReading, !isShutDown else { return }
+        guard !isRefreshing, !refreshRequested, !isPaused, needsFreshReading, !isShutDown else { return }
         if case .failed = phase { return } // A view reappearing should respect the connection retry delay.
         refreshRequested = true
         backgroundSlots?.prioritize(id)
         delayTask?.cancel()
+    }
+
+    /// Suspends polling without tearing down the SSH connection or discarding
+    /// the last readings. Resuming wakes the loop immediately.
+    @MainActor public func setPaused(_ paused: Bool) {
+        let toResume: [CheckedContinuation<Void, Never>] = pauseState.withLock { state in
+            state.paused = paused
+            guard !paused else { return [] }
+            let waiters = state.waiters
+            state.waiters.removeAll()
+            return waiters
+        }
+        if paused {
+            backgroundSlots?.withdraw(id)
+        } else {
+            for waiter in toResume { waiter.resume() }
+        }
+    }
+
+    private func waitWhilePaused() async {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                let resumeNow = pauseState.withLock { state -> Bool in
+                    if !state.paused || Task.isCancelled { return true }
+                    state.waiters.append(continuation)
+                    return false
+                }
+                if resumeNow { continuation.resume() }
+            }
+        } onCancel: {
+            let toResume: [CheckedContinuation<Void, Never>] = pauseState.withLock { state in
+                let waiters = state.waiters
+                state.waiters.removeAll()
+                return waiters
+            }
+            for waiter in toResume { waiter.resume() }
+        }
     }
 
     /// Re-evaluates the current sleep deadline without forcing an immediate
@@ -288,15 +333,17 @@ public final class MonitorSession: ObservableObject, Identifiable, Equatable {
         var emptyRounds = 0
         var priority = BackgroundMonitorSlots.Priority.firstReading
         while !Task.isCancelled {
+            await waitWhilePaused()
+            if Task.isCancelled { break }
             let slots = isBackground ? backgroundSlots : nil
             if let slots {
                 if hasWarmShell {
                     await onWorker { self.closeShell() }
                     hasWarmShell = false
-                    if Task.isCancelled || !isBackground { continue }
+                    if Task.isCancelled || !isBackground || isPaused { continue }
                 }
                 guard await slots.acquire(for: id, priority: refreshRequested ? .requested : priority) else { continue }
-                if Task.isCancelled || !isBackground {
+                if Task.isCancelled || !isBackground || isPaused {
                     slots.release()
                     continue
                 }
@@ -473,6 +520,7 @@ public final class MonitorSession: ObservableObject, Identifiable, Equatable {
         }
         guard shouldShutdown else { return }
         updateTask?.cancel()
+        setPaused(false)
         wakeForScopeChange()
         workQueue.async { self.closeShell() }
     }
@@ -524,6 +572,10 @@ public final class MonitorCenter: ObservableObject {
         let session = sessions.remove(at: index)
         session.setMonitorOpen(false)
         LiveStatusCenter.shared.sync()
+    }
+
+    public func setPaused(_ paused: Bool) {
+        for session in sessions { session.setPaused(paused) }
     }
 
     public func closeAll() {
