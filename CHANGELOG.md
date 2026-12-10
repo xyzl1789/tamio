@@ -13,6 +13,8 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-10
+
 ### Changed
 - **Updated Ghostty, Sparkle, and website Wrangler dependencies.** Upgraded `libghostty-spm` to `2.2.2026120701` (with `font-thicken` defaulting to off for cleaner Latin and CJK strokes), `Sparkle` to `2.10.1`, and `wrangler` to `4.172.1`.
 
