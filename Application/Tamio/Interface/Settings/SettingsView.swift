@@ -769,7 +769,7 @@ private struct AcknowledgementSettings: View {
             }
             // Everyone who has contributed on GitHub, preserving the upstream
             // contributor order (gh api repos/missuo/tamio/contributors) per AGENTS.md.
-            RXFormRow("Contributors", description: "@zxfccmm4 · @mizorewww · @missuo · @Lakr233 · @sarkrui · @SukkaW · @thedavidweng · @delete-cloud · @FahimFBA · @NyaMisty · @FaiChou · @dong4j") {
+            RXFormRow("Contributors", description: "@zxfccmm4 · @mizorewww · @missuo · @Lakr233 · @sarkrui · @SukkaW · @thedavidweng · @delete-cloud · @FahimFBA · @NyaMisty · @FaiChou · @dong4j · @pengpercy") {
                 Link(destination: URL(string: "https://github.com/zxfccmm4/tamio/graphs/contributors")!) {
                     Label("Contributors", rx: "arrow.up.right.square")
                 }
