@@ -263,7 +263,9 @@ public final class RemoteBrowser: FileBrowser {
     private let identity: RDIdentity?
     /// Held strictly in memory for the current elevated SFTP session, never persisted.
     private var sessionSudoPassword: String?
-    nonisolated private static let queue = DispatchQueue(label: "sb.moe.tamio.sftp.browse", attributes: .concurrent)
+    /// Per-browser serial queue so operations on different servers stay parallel
+    /// while requests on the same NSRemoteShell never race.
+    private let workQueue: DispatchQueue
 
     /// Session-scoped sudo credential for transfers launched from this pane while sudo is active.
     public var activeSudoPassword: String? { isSudoActive ? sessionSudoPassword : nil }
@@ -272,14 +274,27 @@ public final class RemoteBrowser: FileBrowser {
         server = machine
         identity = TamioStore.shared.associatedIdentity(for: machine)
         shell = NSRemoteShell.configured(for: machine, timeout: TamioStore.shared.timeoutNumber)
+        workQueue = DispatchQueue(label: "sb.moe.tamio.sftp.browse.\(machine.id.uuidString.prefix(8))", qos: .userInitiated)
         super.init(path: machine.startsInHomeFolder ? "/" : machine.fileTransferLoginPath)
+    }
+
+    /// Explicitly disconnects this browser's SFTP session when switching servers or closing.
+    public func disconnect() {
+        connected = false
+        connecting = false
+        isSudoActive = false
+        sessionSudoPassword = nil
+        nonisolated(unsafe) let shell = shell
+        workQueue.async {
+            shell.requestDisconnectAndWait()
+        }
     }
 
     /// The home folder of the user Tamio signs in as, unless the server
     /// names another start folder.
     override func startingPath() async -> String? {
         guard server.startsInHomeFolder else { return nil }
-        let result = await onShell { shell -> String in
+        let result = await onShell(retryOnDisconnect: true) { shell -> String in
             var output = ""
             let lock = NSLock()
             shell.beginExecute(
@@ -307,7 +322,8 @@ public final class RemoteBrowser: FileBrowser {
 
     deinit {
         let shell = shell
-        Self.queue.async {
+        let queue = workQueue
+        queue.async {
             shell.requestDisconnectAndWait()
             shell.destroyPermanently()
         }
@@ -319,30 +335,33 @@ public final class RemoteBrowser: FileBrowser {
         nonisolated(unsafe) let shell = shell
         let identity = identity
         let machine = server
-        let result: Result<Void, FileBrowserError> = await withCheckedContinuation { continuation in
-            Self.queue.async {
+        let queue = workQueue
+        let outcome: (result: Result<Void, FileBrowserError>, stillConnected: Bool) = await withCheckedContinuation { continuation in
+            queue.async {
                 if !(shell.isConnected && shell.isAuthenticated) {
-                    let outcome = shell.connectAndAuthenticate(identity: identity, autoIdentities: TamioStore.shared.workerIdentitiesForAutoAuth, for: machine)
-                    guard outcome == .success else {
-                        let message = shell.hostKeyRefusal ?? (outcome == .connectFailed
+                    let status = shell.connectAndAuthenticate(identity: identity, autoIdentities: TamioStore.shared.workerIdentitiesForAutoAuth, for: machine)
+                    guard status == .success else {
+                        let message = shell.hostKeyRefusal ?? (status == .connectFailed
                             ? shell.getLastError() ?? String(localized: "Could not reach \(machine.remoteAddress):\(machine.remotePort).")
                             : String(localized: "Could not sign in as \(machine.loginUsername(with: identity))."))
-                        return continuation.resume(returning: .failure(FileBrowserError(message)))
+                        return continuation.resume(returning: (.failure(FileBrowserError(message)), false))
                     }
                 }
                 if shell.requestConnectPrivilegedFileTransfer(withSudoPassword: password) {
-                    return continuation.resume(returning: .success(()))
+                    return continuation.resume(returning: (.success(()), shell.isConnected && shell.isConnectedFileTransfer))
                 }
                 let reason = shell.getLastFileTransferError() ?? String(localized: "Could not start privileged SFTP with sudo.")
                 // Restore normal SFTP session so browsing continues uninterrupted.
-                shell.requestConnectFileTransferAndWait()
-                continuation.resume(returning: .failure(FileBrowserError(reason)))
+                if shell.isConnected, shell.isAuthenticated {
+                    shell.requestConnectFileTransferAndWait()
+                }
+                continuation.resume(returning: (.failure(FileBrowserError(reason)), shell.isConnected && shell.isConnectedFileTransfer))
             }
         }
         connecting = false
-        switch result {
+        connected = outcome.stillConnected
+        switch outcome.result {
         case .success:
-            connected = true
             isSudoActive = true
             sessionSudoPassword = password
             reload()
@@ -359,69 +378,112 @@ public final class RemoteBrowser: FileBrowser {
         sessionSudoPassword = nil
         isSudoActive = false
         nonisolated(unsafe) let shell = shell
-        await withCheckedContinuation { continuation in
-            Self.queue.async {
+        let queue = workQueue
+        let stillConnected: Bool = await withCheckedContinuation { continuation in
+            queue.async {
                 shell.requestDisconnectFileTransferAndWait()
                 if shell.isConnected, shell.isAuthenticated {
                     shell.requestConnectFileTransferAndWait()
                 }
-                continuation.resume()
+                continuation.resume(returning: shell.isConnected && shell.isConnectedFileTransfer)
             }
         }
+        connected = stillConnected
         reload()
     }
 
-    /// Runs `work` on the connection, connecting first when needed.
-    private func onShell<T: Sendable>(_ work: @escaping @Sendable (NSRemoteShell) -> T) async -> Result<T, FileBrowserError> {
+    /// Ensures the SSH + SFTP session is open (re-entering sudo if active).
+    private nonisolated static func ensureOpen(
+        _ shell: NSRemoteShell,
+        machine: RDMachine,
+        identity: RDIdentity?,
+        wantSudo: Bool,
+        sudoPassword: String?
+    ) -> FileBrowserError? {
+        if !(shell.isConnected && shell.isAuthenticated) {
+            let outcome = shell.connectAndAuthenticate(identity: identity, autoIdentities: TamioStore.shared.workerIdentitiesForAutoAuth, for: machine)
+            guard outcome == .success else {
+                let message = shell.hostKeyRefusal ?? (outcome == .connectFailed
+                    ? shell.getLastError() ?? String(localized: "Could not reach \(machine.remoteAddress):\(machine.remotePort).")
+                    : String(localized: "Could not sign in as \(machine.loginUsername(with: identity))."))
+                return FileBrowserError(message)
+            }
+        }
+        if !shell.isConnectedFileTransfer {
+            if wantSudo {
+                if !shell.requestConnectPrivilegedFileTransfer(withSudoPassword: sudoPassword) {
+                    let reason = shell.getLastFileTransferError() ?? String(localized: "Could not start privileged SFTP with sudo.")
+                    return FileBrowserError(reason)
+                }
+            } else {
+                shell.requestConnectFileTransferAndWait()
+                guard shell.isConnectedFileTransfer else {
+                    let reason = shell.getLastError() ?? String(localized: "\(machine.name) does not offer SFTP. Enable its sftp subsystem in sshd_config.")
+                    return FileBrowserError(reason)
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Runs `work` on the connection, connecting first when needed. For
+    /// idempotent reads (`retryOnDisconnect: true`), automatically reconnects
+    /// once if the underlying session dropped mid-request.
+    private func onShell<T: Sendable>(
+        retryOnDisconnect: Bool = false,
+        _ work: @escaping @Sendable (NSRemoteShell) -> T
+    ) async -> Result<T, FileBrowserError> {
         if !connected { connecting = true }
         nonisolated(unsafe) let shell = shell
         let identity = identity
         let machine = server
-        let result: Result<T, FileBrowserError> = await withCheckedContinuation { continuation in
-            Self.queue.async {
-                if !(shell.isConnected && shell.isAuthenticated) {
-                    let outcome = shell.connectAndAuthenticate(identity: identity, autoIdentities: TamioStore.shared.workerIdentitiesForAutoAuth, for: machine)
-                    guard outcome == .success else {
-                        let message = shell.hostKeyRefusal ?? (outcome == .connectFailed
-                            ? shell.getLastError() ?? String(localized: "Could not reach \(machine.remoteAddress):\(machine.remotePort).")
-                            : String(localized: "Could not sign in as \(machine.loginUsername(with: identity))."))
-                        return continuation.resume(returning: .failure(FileBrowserError(message)))
+        let wantSudo = isSudoActive
+        let sudoPassword = sessionSudoPassword
+        let queue = workQueue
+        let outcome: (result: Result<T, FileBrowserError>, stillConnected: Bool) = await withCheckedContinuation { continuation in
+            queue.async {
+                if let err = Self.ensureOpen(shell, machine: machine, identity: identity, wantSudo: wantSudo, sudoPassword: sudoPassword) {
+                    return continuation.resume(returning: (.failure(err), false))
+                }
+                var value = work(shell)
+                // If NSRemoteShell tore down a dead/timed-out SFTP session during an
+                // idempotent read, reconnect once transparently and retry.
+                if retryOnDisconnect, !(shell.isConnected && shell.isConnectedFileTransfer) {
+                    if Self.ensureOpen(shell, machine: machine, identity: identity, wantSudo: wantSudo, sudoPassword: sudoPassword) == nil {
+                        value = work(shell)
                     }
                 }
-                if !shell.isConnectedFileTransfer {
-                    shell.requestConnectFileTransferAndWait()
-                    guard shell.isConnectedFileTransfer else {
-                        return continuation.resume(returning: .failure(FileBrowserError(String(localized: "\(machine.name) does not offer SFTP. Enable its sftp subsystem in sshd_config."))))
-                    }
-                }
-                continuation.resume(returning: .success(work(shell)))
+                let alive = shell.isConnected && shell.isConnectedFileTransfer
+                continuation.resume(returning: (.success(value), alive))
             }
         }
         connecting = false
-        if case .success = result { connected = true }
-        return result
+        connected = outcome.stillConnected
+        return outcome.result
     }
 
     override func list(_ path: String) async -> Result<[FileEntry], FileBrowserError> {
-        let result = await onShell { shell -> [FileEntry]? in
-            shell.requestFileList(at: path).map { files in
-                files.filter { $0.name != "." && $0.name != ".." }.map { file in
-                    FileEntry(
-                        name: file.name,
-                        path: (path as NSString).appendingPathComponent(file.name),
-                        isDirectory: file.isDirectory,
-                        isLink: file.isLink,
-                        size: file.isDirectory ? nil : file.size?.int64Value,
-                        modified: file.modificationDate,
-                        permissions: file.permissionDescription
-                    )
-                }
+        let result = await onShell(retryOnDisconnect: true) { shell -> Result<[FileEntry], FileBrowserError> in
+            guard let files = shell.requestFileList(at: path) else {
+                let reason = shell.getLastFileTransferError() ?? shell.getLastError() ?? String(localized: "\(path) could not be read.")
+                return .failure(FileBrowserError(reason))
             }
+            let entries = files.filter { $0.name != "." && $0.name != ".." }.map { file in
+                FileEntry(
+                    name: file.name,
+                    path: (path as NSString).appendingPathComponent(file.name),
+                    isDirectory: file.isDirectory,
+                    isLink: file.isLink,
+                    size: file.isDirectory ? nil : file.size?.int64Value,
+                    modified: file.modificationDate,
+                    permissions: file.permissionDescription
+                )
+            }
+            return .success(entries)
         }
         switch result {
-        case let .success(list):
-            guard let list else { return .failure(FileBrowserError(String(localized: "\(path) could not be read."))) }
-            return .success(list)
+        case let .success(inner):
+            return inner
         case let .failure(error):
             return .failure(error)
         }

@@ -8,6 +8,7 @@
 //  for them. Folders go whole, with what is in them.
 //
 
+import Darwin
 import Foundation
 import NSRemoteShell
 
@@ -46,7 +47,18 @@ public final class TransferQueue: ObservableObject {
 
     public func retry(_ job: TransferJob) {
         guard job.state == .failed || job.state == .cancelled else { return }
-        let again = TransferJob(direction: job.direction, sources: job.sources, from: job.from, to: job.to, destination: job.destination, collision: job.collision)
+        let again = TransferJob(
+            direction: job.direction,
+            sources: job.sources,
+            from: job.from,
+            to: job.to,
+            destination: job.destination,
+            collision: job.collision,
+            useSudoFrom: job.useSudoFrom,
+            sudoPasswordFrom: job.sudoPasswordFrom,
+            useSudoTo: job.useSudoTo,
+            sudoPasswordTo: job.sudoPasswordTo
+        )
         jobs.removeAll { $0.id == job.id }
         enqueue(again)
     }
@@ -182,8 +194,50 @@ public final class TransferJob: ObservableObject, Identifiable {
     final class ContinueFlag: @unchecked Sendable {
         private let lock = NSLock()
         private var going = true
-        var value: Bool { lock.lock(); defer { lock.unlock() }; return going }
-        func stop() { lock.lock(); going = false; lock.unlock() }
+        private var activeShells: [ObjectIdentifier: NSRemoteShell] = [:]
+
+        var value: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return going
+        }
+
+        func register(_ shell: NSRemoteShell) {
+            lock.lock()
+            let alreadyStopped = !going
+            if !alreadyStopped {
+                activeShells[ObjectIdentifier(shell)] = shell
+            }
+            lock.unlock()
+            if alreadyStopped {
+                nonisolated(unsafe) let target = shell
+                DispatchQueue.global(qos: .userInitiated).async {
+                    target.requestDisconnectAndWait()
+                }
+            }
+        }
+
+        func unregister(_ shell: NSRemoteShell) {
+            lock.lock()
+            activeShells.removeValue(forKey: ObjectIdentifier(shell))
+            lock.unlock()
+        }
+
+        func stop() {
+            lock.lock()
+            going = false
+            let shells = Array(activeShells.values)
+            activeShells.removeAll()
+            lock.unlock()
+            // Actively disconnect running worker shells so stalled poll()/read()
+            // calls unblock immediately instead of waiting for stall timeout.
+            for shell in shells {
+                nonisolated(unsafe) let target = shell
+                DispatchQueue.global(qos: .userInitiated).async {
+                    target.requestDisconnectAndWait()
+                }
+            }
+        }
     }
 
     /// What each file's progress reports, folded into the job's totals: the
@@ -193,12 +247,45 @@ public final class TransferJob: ObservableObject, Identifiable {
         private var finished: Int64 = 0
         private var current: Int64 = 0
         private var lastFile = ""
+
         func update(file: String, completed: Int64) -> Int64 {
             lock.lock(); defer { lock.unlock() }
             if file != lastFile, !lastFile.isEmpty { finished += current; current = 0 }
             lastFile = file
             current = completed
             return finished + current
+        }
+
+        func finishFile(name: String, totalBytes: Int64) -> Int64 {
+            lock.lock(); defer { lock.unlock() }
+            if name == lastFile {
+                finished += max(totalBytes, current)
+                current = 0
+                lastFile = ""
+            } else {
+                finished += totalBytes
+            }
+            return finished
+        }
+    }
+
+    /// Computes smoothed bytes/sec over a short rolling window so parallel
+    /// transfers and packet-loss recoveries report responsive live speeds.
+    final class RollingSpeedMeter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var samples: [(time: TimeInterval, bytes: Int64)] = []
+        private let window: TimeInterval = 3.0
+
+        func record(totalBytes: Int64, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            samples.append((now, totalBytes))
+            while samples.count > 2, now - samples[0].time > window {
+                samples.removeFirst()
+            }
+            guard let first = samples.first, now - first.time > 0.05 else { return 0 }
+            let deltaBytes = max(0, totalBytes - first.bytes)
+            return Int(Double(deltaBytes) / (now - first.time))
         }
     }
 
@@ -226,34 +313,263 @@ public final class TransferJob: ObservableObject, Identifiable {
         }
         let failure: String? = await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                func open(_ side: (RDMachine, RDIdentity?), useSudo: Bool, sudoPassword: String?) -> (NSRemoteShell?, String?) {
+                let timeoutSeconds = timeout.doubleValue
+                @Sendable func open(_ side: (RDMachine, RDIdentity?), useSudo: Bool, sudoPassword: String?) -> (NSRemoteShell?, String?) {
                     let (machine, identity) = side
-                    let shell = NSRemoteShell.configured(for: machine, timeout: timeout)
+                    let shell = NSRemoteShell.configured(for: machine, timeout: NSNumber(value: timeoutSeconds))
+                    flag.register(shell)
                     let outcome = shell.connectAndAuthenticate(identity: identity, autoIdentities: TamioStore.shared.workerIdentitiesForAutoAuth, for: machine)
                     guard outcome == .success else {
+                        flag.unregister(shell)
                         let reason = outcome == .connectFailed ? shell.getLastError() : nil
+                        shell.requestDisconnectAndWait()
+                        shell.destroyPermanently()
                         return (nil, shell.hostKeyRefusal ?? reason ?? String(localized: "Could not connect to \(machine.name)."))
                     }
                     if useSudo {
                         guard shell.requestConnectPrivilegedFileTransfer(withSudoPassword: sudoPassword) else {
-                            return (nil, shell.getLastFileTransferError() ?? String(localized: "Could not start privileged SFTP on \(machine.name)."))
+                            let err = shell.getLastFileTransferError() ?? String(localized: "Could not start privileged SFTP on \(machine.name).")
+                            flag.unregister(shell)
+                            shell.requestDisconnectAndWait()
+                            shell.destroyPermanently()
+                            return (nil, err)
                         }
                     } else {
                         shell.requestConnectFileTransferAndWait()
                         guard shell.isConnectedFileTransfer else {
-                            return (nil, String(localized: "\(machine.name) does not offer SFTP."))
+                            let err = shell.getLastError() ?? String(localized: "\(machine.name) does not offer SFTP.")
+                            flag.unregister(shell)
+                            shell.requestDisconnectAndWait()
+                            shell.destroyPermanently()
+                            return (nil, err)
                         }
                     }
                     return (shell, nil)
                 }
-                func close(_ shell: NSRemoteShell?) {
-                    shell?.requestDisconnectAndWait()
-                    shell?.destroyPermanently()
+                @Sendable func close(_ shell: NSRemoteShell?) {
+                    guard let shell else { return }
+                    flag.unregister(shell)
+                    shell.requestDisconnectAndWait()
+                    shell.destroyPermanently()
                 }
                 let tally = Tally()
                 let progress: NSRemoteFileTransferProgressBlock = { file, progress, speed in
                     let done = tally.update(file: file, completed: progress.completedUnitCount)
                     report((file as NSString).lastPathComponent, done, done - progress.completedUnitCount + progress.totalUnitCount, speed)
+                }
+                /// Downloads a single regular file into a `.tamio-part` staging file with
+                /// resume manifest support, chunk-level retry on transient disconnects, and
+                /// adaptive parallel streams for large files.
+                func downloadRegularFile(
+                    remotePath: String,
+                    localTarget: String,
+                    fileInfo: NSRemoteFile,
+                    primaryShell: NSRemoteShell,
+                    side: (RDMachine, RDIdentity?),
+                    useSudo: Bool,
+                    sudoPassword: String?
+                ) -> String? {
+                    let fileSize = fileInfo.size?.int64Value ?? -1
+                    guard fileSize > 0 else {
+                        // Empty or unknown-size files use the standard single-stream path.
+                        if primaryShell.requestDownload(fromFileAndWait: remotePath, toLocalPath: localTarget, onProgress: progress, withContinuationHandler: { flag.value }) {
+                            return nil
+                        }
+                        return flag.value ? (primaryShell.getLastFileTransferError() ?? String(localized: "\((remotePath as NSString).lastPathComponent) could not be downloaded.")) : nil
+                    }
+
+                    let (machine, _) = side
+                    let constrainedPath = !machine.jumpHostIDs.isEmpty || !machine.proxyCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    let plan = ChunkedDownloadPlan.make(
+                        fileSize: fileSize,
+                        maxStreams: constrainedPath ? 2 : 4
+                    )
+                    let partPaths = PartialDownloadManifest.paths(forTarget: localTarget)
+                    let modifiedTimestamp = fileInfo.modificationDate?.timeIntervalSince1970
+                    let existingManifest = PartialDownloadManifest.loadIfMatching(
+                        manifestPath: partPaths.manifest,
+                        partPath: partPaths.part,
+                        remotePath: remotePath,
+                        totalBytes: fileSize,
+                        modifiedTimestamp: modifiedTimestamp,
+                        chunkSize: plan.chunkSize
+                    )
+                    let completedSet: Set<Int>
+                    if let existingManifest {
+                        completedSet = Set(existingManifest.completedChunks)
+                    } else {
+                        try? FileManager.default.removeItem(atPath: partPaths.part)
+                        try? FileManager.default.removeItem(atPath: partPaths.manifest)
+                        completedSet = []
+                    }
+
+                    // Ensure parent directory and staging file exist without truncating resumed bytes.
+                    let parentDir = (localTarget as NSString).deletingLastPathComponent
+                    try? FileManager.default.createDirectory(atPath: parentDir, withIntermediateDirectories: true)
+                    let fd = Darwin.open(partPaths.part, O_WRONLY | O_CREAT, 0o644)
+                    guard fd >= 0 else {
+                        return String(localized: "\((localTarget as NSString).lastPathComponent) could not be created locally.")
+                    }
+                    Darwin.close(fd)
+
+                    let remainingChunks = plan.chunks.filter { !completedSet.contains($0.index) }
+                    let initialDoneBytes = plan.chunks
+                        .filter { completedSet.contains($0.index) }
+                        .reduce(Int64(0)) { $0 + $1.length }
+                    let displayName = (remotePath as NSString).lastPathComponent
+                    let speedMeter = RollingSpeedMeter()
+                    let queue = ChunkWorkQueue(
+                        chunks: remainingChunks,
+                        completedIndices: completedSet,
+                        completedBytes: initialDoneBytes,
+                        totalBytes: fileSize,
+                        remotePath: remotePath,
+                        modifiedTimestamp: modifiedTimestamp,
+                        chunkSize: plan.chunkSize,
+                        manifestPath: partPaths.manifest
+                    )
+                    if initialDoneBytes > 0 {
+                        let done = tally.update(file: remotePath, completed: initialDoneBytes)
+                        report(displayName, done, done - initialDoneBytes + fileSize, 0)
+                    }
+
+                    if !remainingChunks.isEmpty {
+                        let streamCount = min(plan.streamCount, remainingChunks.count)
+                        let group = DispatchGroup()
+                        let workerQueue = DispatchQueue(label: "sb.moe.tamio.sftp.chunks", attributes: .concurrent)
+
+                        nonisolated(unsafe) let primary = primaryShell
+                        for workerIndex in 0 ..< streamCount {
+                            group.enter()
+                            workerQueue.async {
+                                defer { group.leave() }
+                                // Stagger extra SSH handshakes slightly so servers with tight
+                                // MaxStartups do not drop a burst of simultaneous connections.
+                                if workerIndex > 0 {
+                                    Thread.sleep(forTimeInterval: Double(workerIndex) * 0.15)
+                                }
+                                guard flag.value else { return }
+
+                                var workerShell: NSRemoteShell?
+                                let ownsShell = workerIndex > 0
+                                if workerIndex == 0 {
+                                    workerShell = primary
+                                } else {
+                                    let (opened, _) = open(side, useSudo: useSudo, sudoPassword: sudoPassword)
+                                    // Extra streams are opportunistic: if the server refuses extra
+                                    // sessions, exit cleanly so surviving workers finish all chunks.
+                                    guard let opened else { return }
+                                    workerShell = opened
+                                }
+                                defer {
+                                    if ownsShell { close(workerShell) }
+                                }
+
+                                while flag.value {
+                                    guard let chunk = queue.claimNext(shouldContinue: { flag.value }) else { break }
+
+                                    if let current = workerShell, !(current.isConnected && current.isAuthenticated && current.isConnectedFileTransfer) {
+                                        if ownsShell {
+                                            close(current)
+                                            workerShell = nil
+                                        } else {
+                                            current.requestDisconnectAndWait()
+                                        }
+                                    }
+
+                                    if workerShell == nil || !(workerShell!.isConnected && workerShell!.isConnectedFileTransfer) {
+                                        if !ownsShell, let primary = workerShell {
+                                            let outcome = primary.connectAndAuthenticate(
+                                                identity: side.1,
+                                                autoIdentities: TamioStore.shared.workerIdentitiesForAutoAuth,
+                                                for: side.0
+                                            )
+                                            var sftpOK = false
+                                            if outcome == .success {
+                                                if useSudo {
+                                                    sftpOK = primary.requestConnectPrivilegedFileTransfer(withSudoPassword: sudoPassword)
+                                                } else {
+                                                    primary.requestConnectFileTransferAndWait()
+                                                    sftpOK = primary.isConnectedFileTransfer
+                                                }
+                                            }
+                                            if !sftpOK {
+                                                let err = primary.getLastFileTransferError() ?? primary.getLastError() ?? String(localized: "Could not reconnect to \(side.0.name).")
+                                                queue.fail(chunk, error: err)
+                                                Thread.sleep(forTimeInterval: 1.0)
+                                                continue
+                                            }
+                                        } else {
+                                            let (reopened, err) = open(side, useSudo: useSudo, sudoPassword: sudoPassword)
+                                            guard let reopened else {
+                                                queue.requeueWithoutPenalty(chunk, fallbackError: err)
+                                                return
+                                            }
+                                            workerShell = reopened
+                                        }
+                                    }
+
+                                    guard let activeShell = workerShell else { return }
+                                    let ok = activeShell.requestDownloadRange(
+                                        fromFileAndWait: remotePath,
+                                        toLocalPath: partPaths.part,
+                                        offset: UInt64(chunk.offset),
+                                        length: UInt64(chunk.length),
+                                        onProgress: { chunkBytes in
+                                            let fileDone = queue.updateInFlight(chunkIndex: chunk.index, bytes: chunkBytes)
+                                            let done = tally.update(file: remotePath, completed: fileDone)
+                                            let speed = speedMeter.record(totalBytes: fileDone)
+                                            report(displayName, done, done - fileDone + fileSize, speed)
+                                        },
+                                        withContinuationHandler: { flag.value && !queue.hasAborted }
+                                    )
+
+                                    if ok {
+                                        let fileDone = queue.markCompleted(chunk)
+                                        let done = tally.update(file: remotePath, completed: fileDone)
+                                        let speed = speedMeter.record(totalBytes: fileDone)
+                                        report(displayName, done, done - fileDone + fileSize, speed)
+                                    } else {
+                                        if !flag.value { break }
+                                        let err = activeShell.getLastFileTransferError()
+                                            ?? activeShell.getLastError()
+                                            ?? String(localized: "\(displayName) could not be downloaded.")
+                                        let shouldRetry = queue.fail(chunk, error: err)
+                                        if !shouldRetry { break }
+                                        Thread.sleep(forTimeInterval: 1.0)
+                                    }
+                                }
+                            }
+                        }
+                        group.wait()
+                    }
+
+                    if !flag.value {
+                        // User cancelled: remove staging files cleanly.
+                        try? FileManager.default.removeItem(atPath: partPaths.part)
+                        try? FileManager.default.removeItem(atPath: partPaths.manifest)
+                        return nil
+                    }
+
+                    guard queue.isComplete else {
+                        // Keep `.tamio-part` and manifest on disk so Retry resumes from completed chunks.
+                        return queue.lastError ?? String(localized: "\(displayName) could not be downloaded.")
+                    }
+
+                    // Atomically promote verified `.tamio-part` into the final target path.
+                    _ = Darwin.truncate(partPaths.part, off_t(fileSize))
+                    try? FileManager.default.removeItem(atPath: partPaths.manifest)
+                    if Darwin.rename(partPaths.part, localTarget) != 0 {
+                        try? FileManager.default.removeItem(atPath: localTarget)
+                        do {
+                            try FileManager.default.moveItem(atPath: partPaths.part, toPath: localTarget)
+                        } catch {
+                            return error.localizedDescription
+                        }
+                    }
+                    let finalDone = tally.finishFile(name: remotePath, totalBytes: fileSize)
+                    report(displayName, finalDone, finalDone, speedMeter.record(totalBytes: fileSize))
+                    return nil
                 }
                 switch direction {
                 case .upload:
@@ -302,13 +618,26 @@ public final class TransferJob: ObservableObject, Identifiable {
                     guard let shell else { return continuation.resume(returning: error) }
                     var existing = TransferPlacement.localNames(in: destination)
                     for source in sources where flag.value {
-                        let isDirectory = shell.requestFileInfo(at: source)?.isDirectory ?? false
+                        let fileInfo = shell.requestFileInfo(at: source)
+                        let isDirectory = fileInfo?.isDirectory ?? false
                         guard let place = TransferPlacement.place((source as NSString).lastPathComponent, isDirectory: isDirectory, among: &existing, collision) else { continue }
                         let target = (destination as NSString).appendingPathComponent(place.name)
                         if place.clearing, !TransferPlacement.removeLocal(target) {
                             return continuation.resume(returning: String(localized: "\(place.name) could not be replaced."))
                         }
-                        if !shell.requestDownload(fromFileAndWait: source, toLocalPath: target, onProgress: progress, withContinuationHandler: { flag.value }) {
+                        if !isDirectory, let fileInfo {
+                            if let err = downloadRegularFile(
+                                remotePath: source,
+                                localTarget: target,
+                                fileInfo: fileInfo,
+                                primaryShell: shell,
+                                side: from,
+                                useSudo: useSudoFrom,
+                                sudoPassword: sudoPasswordFrom
+                            ) {
+                                return continuation.resume(returning: err)
+                            }
+                        } else if !shell.requestDownload(fromFileAndWait: source, toLocalPath: target, onProgress: progress, withContinuationHandler: { flag.value }) {
                             return continuation.resume(returning: flag.value ? (shell.getLastFileTransferError() ?? String(localized: "\((source as NSString).lastPathComponent) could not be downloaded.")) : nil)
                         }
                     }
@@ -326,14 +655,30 @@ public final class TransferJob: ObservableObject, Identifiable {
                     guard let target else { return continuation.resume(returning: targetError) }
                     var existing = TransferPlacement.remoteNames(in: destination, on: target)
                     for path in sources where flag.value {
-                        let isDirectory = source.requestFileInfo(at: path)?.isDirectory ?? false
+                        let fileInfo = source.requestFileInfo(at: path)
+                        let isDirectory = fileInfo?.isDirectory ?? false
                         guard let place = TransferPlacement.place((path as NSString).lastPathComponent, isDirectory: isDirectory, among: &existing, collision) else { continue }
                         // Staged under the name it takes on the target, which
                         // the upload keeps.
                         let local = staging.appendingPathComponent(place.name).path
                         defer { try? FileManager.default.removeItem(atPath: local) }
-                        guard source.requestDownload(fromFileAndWait: path, toLocalPath: local, onProgress: progress, withContinuationHandler: { flag.value }) else {
-                            return continuation.resume(returning: flag.value ? (source.getLastFileTransferError() ?? String(localized: "\((path as NSString).lastPathComponent) could not be read.")) : nil)
+                        if !isDirectory, let fileInfo {
+                            if let err = downloadRegularFile(
+                                remotePath: path,
+                                localTarget: local,
+                                fileInfo: fileInfo,
+                                primaryShell: source,
+                                side: from,
+                                useSudo: useSudoFrom,
+                                sudoPassword: sudoPasswordFrom
+                            ) {
+                                return continuation.resume(returning: err)
+                            }
+                            if !flag.value { break }
+                        } else {
+                            guard source.requestDownload(fromFileAndWait: path, toLocalPath: local, onProgress: progress, withContinuationHandler: { flag.value }) else {
+                                return continuation.resume(returning: flag.value ? (source.getLastFileTransferError() ?? String(localized: "\((path as NSString).lastPathComponent) could not be read.")) : nil)
+                            }
                         }
                         // Only once the copy is in hand, so a failed read
                         // leaves what is there alone.

@@ -21,11 +21,38 @@ public class FileTransferContext: ObservableObject, Identifiable, Equatable {
 
     public let machine: RDMachine
     public let identity: RDIdentity?
-    public var shell: NSRemoteShell = .init()
+    private let shellLock = NSLock()
+    private var _shell: NSRemoteShell?
+    /// Created on first use so opening a Files tab that browses via RemoteBrowser
+    /// does not spawn an idle TSEventLoop thread or hold a latency-critical activity.
+    public var shell: NSRemoteShell {
+        get {
+            shellLock.lock()
+            defer { shellLock.unlock() }
+            if let existing = _shell { return existing }
+            let created = NSRemoteShell()
+            _shell = created
+            return created
+        }
+        set {
+            shellLock.lock()
+            _shell = newValue
+            shellLock.unlock()
+        }
+    }
+
+    private var existingShell: NSRemoteShell? {
+        shellLock.lock()
+        defer { shellLock.unlock() }
+        return _shell
+    }
+
     public var firstConnect: Bool = true
+    private let workQueue: DispatchQueue
+    private var sessionSudoPassword: String?
     public var destroyedSession: Bool = false {
         didSet {
-            shell.destroyPermanently()
+            existingShell?.destroyPermanently()
         }
     }
 
@@ -108,17 +135,21 @@ public class FileTransferContext: ObservableObject, Identifiable, Equatable {
 
     // MARK: SHELL CONTEXT -
 
-    public init(machine: RDMachine, identity: RDIdentity? = nil) {
+    public init(machine: RDMachine, identity: RDIdentity? = nil, autoConnect: Bool = true) {
         self.machine = machine
         self.identity = identity
+        workQueue = DispatchQueue(label: "sb.moe.tamio.sftp.context.\(machine.id.uuidString.prefix(8))", qos: .userInitiated)
         currentDir = machine.startsInHomeFolder ? "/" : machine.fileTransferLoginPath
-        DispatchQueue.global().async {
-            self.processBootstrap()
+        if !autoConnect {
+            isProgressRunning = false
+        }
+        workQueue.async {
+            self.processBootstrap(connectImmediately: autoConnect)
         }
     }
 
     deinit {
-        shell.destroyPermanently()
+        existingShell?.destroyPermanently()
     }
 
     public static func == (lhs: FileTransferContext, rhs: FileTransferContext) -> Bool {
@@ -137,15 +168,83 @@ public class FileTransferContext: ObservableObject, Identifiable, Equatable {
     }
 
     public func processBootstrap() {
+        processBootstrap(connectImmediately: true)
+    }
+
+    private func processBootstrap(connectImmediately: Bool) {
         onMainThread {
             guard self.firstConnect else { return }
             self.firstConnect = false
             guard TamioStore.shared.openInterfaceAutomatically else { return }
             FileTransferInterface.uiHandler.autoOpenInterface(self)
         }
-        DispatchQueue.global().async {
+        guard connectImmediately else { return }
+        workQueue.async {
             self.callConnect()
         }
+    }
+
+    /// Connects this context's SFTP channel on demand (or reconnects after a drop)
+    /// for inline remote text editing and sudo operations. Returns nil on success.
+    @MainActor
+    public func ensureConnected() async -> String? {
+        if shell.isConnected, shell.isAuthenticated, shell.isConnectedFileTransfer {
+            connected = true
+            connectionPhase = .connected
+            return nil
+        }
+        processConnection = true
+        connectionPhase = .connecting
+        nonisolated(unsafe) let shell = shell
+        let machine = machine
+        let identity = identity
+        let wantSudo = isSudoActive
+        let sudoPassword = sessionSudoPassword
+        let queue = workQueue
+        let failure: String? = await withCheckedContinuation { continuation in
+            queue.async {
+                if !(shell.isConnected && shell.isAuthenticated) {
+                    shell.applyConnection(for: machine, timeout: TamioStore.shared.workerTimeoutNumber)
+                    let outcome = shell.connectAndAuthenticate(
+                        identity: identity,
+                        autoIdentities: TamioStore.shared.workerIdentitiesForAutoAuth,
+                        for: machine
+                    )
+                    switch outcome {
+                    case .success:
+                        break
+                    case .connectFailed:
+                        let msg = shell.hostKeyRefusal ?? shell.getLastError()
+                            ?? String(localized: "Unable to connect for \(machine.remoteAddress):\(machine.remotePort)")
+                        return continuation.resume(returning: msg)
+                    case .authenticateFailed:
+                        return continuation.resume(returning: String(localized: "Failed to authenticate connection, did you forget to add identity or enable auto authentication?"))
+                    }
+                }
+                if !shell.isConnectedFileTransfer {
+                    if wantSudo {
+                        guard shell.requestConnectPrivilegedFileTransfer(withSudoPassword: sudoPassword) else {
+                            return continuation.resume(returning: shell.getLastFileTransferError() ?? String(localized: "Could not start privileged SFTP with sudo."))
+                        }
+                    } else {
+                        shell.requestConnectFileTransferAndWait()
+                        guard shell.isConnectedFileTransfer else {
+                            return continuation.resume(returning: shell.getLastError() ?? String(localized: "Failed to setup file transfer protocol"))
+                        }
+                    }
+                }
+                continuation.resume(returning: nil)
+            }
+        }
+        processConnection = false
+        if failure == nil {
+            connected = true
+            connectionPhase = .connected
+        } else {
+            connected = false
+            connectionPhase = .closed
+        }
+        return failure
     }
 
     func callConnect() {
@@ -202,13 +301,15 @@ public class FileTransferContext: ObservableObject, Identifiable, Equatable {
         onMainThread {
             self.connected = false
             self.isSudoActive = false
+            self.sessionSudoPassword = nil
             self.currentFileList = []
             self.processConnection = false
             self.isProgressRunning = false
             self.connectionPhase = .closed
         }
-        DispatchQueue.global().async { [weak shell] in
-            shell?.requestDisconnectAndWait()
+        let activeShell = existingShell
+        workQueue.async {
+            activeShell?.requestDisconnectAndWait()
         }
     }
 
@@ -216,24 +317,31 @@ public class FileTransferContext: ObservableObject, Identifiable, Equatable {
     /// for the current session only. Returns an error message on failure.
     @MainActor
     public func enableSudo(password: String?) async -> String? {
-        guard connected else { return String(localized: "Not connected to the server.") }
+        if !connected, let connectError = await ensureConnected() {
+            return connectError
+        }
         nonisolated(unsafe) let shell = shell
+        let queue = workQueue
         let failure: String? = await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
+            queue.async {
                 if shell.requestConnectPrivilegedFileTransfer(withSudoPassword: password) {
                     continuation.resume(returning: nil)
                 } else {
                     let msg = shell.getLastFileTransferError() ?? String(localized: "Could not start privileged SFTP with sudo.")
-                    shell.requestConnectFileTransferAndWait()
+                    if shell.isConnected, shell.isAuthenticated {
+                        shell.requestConnectFileTransferAndWait()
+                    }
                     continuation.resume(returning: msg)
                 }
             }
         }
         if failure == nil {
             isSudoActive = true
+            sessionSudoPassword = password
             loadCurrentFileList()
         } else {
             isSudoActive = false
+            sessionSudoPassword = nil
         }
         return failure
     }
@@ -242,10 +350,12 @@ public class FileTransferContext: ObservableObject, Identifiable, Equatable {
     @MainActor
     public func disableSudo() async {
         isSudoActive = false
+        sessionSudoPassword = nil
         guard connected else { return }
         nonisolated(unsafe) let shell = shell
+        let queue = workQueue
         await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
+            queue.async {
                 shell.requestDisconnectFileTransferAndWait()
                 if shell.isConnected, shell.isAuthenticated {
                     shell.requestConnectFileTransferAndWait()

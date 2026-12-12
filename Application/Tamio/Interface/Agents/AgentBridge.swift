@@ -194,7 +194,7 @@ final class AgentBridge: ObservableObject, AgentEnvironment {
                 "kind": "files",
                 "title": .string(transfer.machine.name),
                 "host": .string(transfer.machine.name),
-                "closed": false,
+                "closed": .bool(transfer.connectionPhase == .closed),
             ])
         }
         for monitor in MonitorCenter.shared.sessions {

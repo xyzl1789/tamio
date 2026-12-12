@@ -52,6 +52,9 @@ final class MobileFilePaneModel: ObservableObject {
     }
 
     func switchTo(_ next: FileBrowser) {
+        if let previous = browser as? RemoteBrowser, previous !== next {
+            previous.disconnect()
+        }
         filter = ""
         browser = next
         next.reload()

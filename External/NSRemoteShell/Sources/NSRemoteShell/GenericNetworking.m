@@ -8,12 +8,35 @@
 #import "GenericNetworking.h"
 #import <TargetConditionals.h>
 
+static void NSRConfigureTCPSocket(int sock) {
+    int one = 1;
+    setsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+    // Avoid Nagle + Delayed ACK stalls on SSH control/SFTP window-adjust packets.
+    setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+    // Kernel TCP keepalive detects half-open links even while idle without
+    // accumulating unread SSH_MSG_REQUEST_FAILURE replies inside libssh2.
+    setsockopt(sock, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof(one));
+#ifdef TCP_KEEPALIVE
+    int idle = 15;
+    setsockopt(sock, IPPROTO_TCP, TCP_KEEPALIVE, &idle, sizeof(idle));
+#endif
+#ifdef TCP_KEEPINTVL
+    int interval = 5;
+    setsockopt(sock, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof(interval));
+#endif
+#ifdef TCP_KEEPCNT
+    int count = 3;
+    setsockopt(sock, IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof(count));
+#endif
+}
+
 /*
  waits for a non-blocking connect() to settle on a socket
  select is retried on EINTR against an absolute deadline so a signal
  can not stretch the wait past the requested timeout
  */
-static BOOL NSRWaitForSocketWritable(int sock, double timeoutSeconds) {
+static BOOL NSRWaitForSocketWritable(int sock, double timeoutSeconds, int *outError) {
+    if (outError) { *outError = 0; }
     if (timeoutSeconds <= 0) { timeoutSeconds = GENERIC_SOCKET_CONNECT_TIMEOUT; }
     struct timeval deadline;
     gettimeofday(&deadline, NULL);
@@ -33,20 +56,26 @@ static BOOL NSRWaitForSocketWritable(int sock, double timeoutSeconds) {
             tv.tv_sec -= 1;
             tv.tv_usec += 1000000;
         }
-        if (tv.tv_sec < 0) { return NO; }
+        if (tv.tv_sec < 0) {
+            if (outError) { *outError = ETIMEDOUT; }
+            return NO;
+        }
         fd_set wset;
         FD_ZERO(&wset);
         FD_SET(sock, &wset);
         int rc = select(sock + 1, NULL, &wset, NULL, &tv);
         if (rc > 0) { break; }
         if (rc < 0 && errno == EINTR) { continue; }
+        if (outError) { *outError = (rc == 0) ? ETIMEDOUT : errno; }
         return NO;
     }
     int socketError = 0;
     socklen_t socketErrorLength = sizeof(socketError);
     if (getsockopt(sock, SOL_SOCKET, SO_ERROR, &socketError, &socketErrorLength) != 0) {
+        if (outError) { *outError = errno; }
         return NO;
     }
+    if (outError) { *outError = socketError; }
     return socketError == 0;
 }
 
@@ -256,10 +285,33 @@ static BOOL NSRWaitForSocketWritable(int sock, double timeoutSeconds) {
              requireNonblockingIO:(BOOL)useNonblocking
                withConnectTimeout:(NSNumber *)connectTimeout
 {
-    if (![self isValidateWithPort:targetPort]) { return 0; }
+    return [self createSocketWithTargetHost:targetHost
+                             withTargetPort:targetPort
+                       requireNonblockingIO:useNonblocking
+                         withConnectTimeout:connectTimeout
+                                    failure:NULL];
+}
+
++ (int)createSocketWithTargetHost:(NSString *)targetHost
+                   withTargetPort:(NSNumber *)targetPort
+             requireNonblockingIO:(BOOL)useNonblocking
+               withConnectTimeout:(NSNumber *)connectTimeout
+                          failure:(NSString **)failure
+{
+    if (failure) { *failure = nil; }
+    if (![self isValidateWithPort:targetPort]) {
+        if (failure) { *failure = @"The server port is not valid."; }
+        return 0;
+    }
     int candidatePort = [targetPort intValue];
     NSArray *addrData = [self resolveIpAddressesFor:targetHost];
-    if (!addrData) { return 0; }
+    if (!addrData || addrData.count == 0) {
+        if (failure) {
+            *failure = [NSString stringWithFormat:@"Could not resolve %@.", targetHost ?: @""];
+        }
+        return 0;
+    }
+    int lastError = 0;
     for (id candidateHostData in addrData) {
         if ([candidateHostData length] == sizeof(struct sockaddr_in)) {
             struct sockaddr_in address4;
@@ -269,14 +321,16 @@ static BOOL NSRWaitForSocketWritable(int sock, double timeoutSeconds) {
             inet_ntop(AF_INET, &(address4.sin_addr), str, INET_ADDRSTRLEN);
             int forwardsock = socket(PF_INET, SOCK_STREAM, IPPROTO_TCP);
             if (forwardsock <= 0) {
+                lastError = errno;
                 NSRLog(@"socket failed to create, trying next");
                 continue;
             }
-            setsockopt(forwardsock, SOL_SOCKET, SO_NOSIGPIPE, &(int){1}, sizeof(int));
+            NSRConfigureTCPSocket(forwardsock);
             // connect() must run non-blocking even when the caller wants a
             // blocking socket, otherwise a dropped packet parks us for the
             // full kernel tcp timeout; blocking mode is restored afterwards
             if (fcntl(forwardsock, F_SETFL, fcntl(forwardsock, F_GETFL, 0) | O_NONBLOCK) == -1) {
+                lastError = errno;
                 NSRLog(@"failed to call fcntl for none-blocking for socket %d", forwardsock);
                 close(forwardsock);
                 continue;
@@ -284,17 +338,21 @@ static BOOL NSRWaitForSocketWritable(int sock, double timeoutSeconds) {
             int rv = connect(forwardsock, (struct sockaddr*)&address4, sizeof(struct sockaddr_in));
             if (rv != 0) {
                 if (errno != EINPROGRESS && errno != EINTR) {
+                    lastError = errno;
                     NSRLog(@"socket failed to connect, trying next address");
                     close(forwardsock);
                     continue;
                 }
-                if (!NSRWaitForSocketWritable(forwardsock, [connectTimeout doubleValue])) {
+                int waitErr = 0;
+                if (!NSRWaitForSocketWritable(forwardsock, [connectTimeout doubleValue], &waitErr)) {
+                    lastError = waitErr ?: ETIMEDOUT;
                     NSRLog(@"socket failed to connect before deadline, trying next address");
                     close(forwardsock);
                     continue;
                 }
             }
             if (!useNonblocking && fcntl(forwardsock, F_SETFL, fcntl(forwardsock, F_GETFL, 0) & ~O_NONBLOCK) == -1) {
+                lastError = errno;
                 NSRLog(@"failed to restore blocking io for socket %d", forwardsock);
                 close(forwardsock);
                 continue;
@@ -309,11 +367,13 @@ static BOOL NSRWaitForSocketWritable(int sock, double timeoutSeconds) {
             inet_ntop(AF_INET6, &(address6.sin6_addr), str, INET6_ADDRSTRLEN);
             int forwardsock = socket(PF_INET6, SOCK_STREAM, IPPROTO_TCP);
             if (forwardsock <= 0) {
+                lastError = errno;
                 NSRLog(@"socket failed to create, trying next");
                 continue;
             }
-            setsockopt(forwardsock, SOL_SOCKET, SO_NOSIGPIPE, &(int){1}, sizeof(int));
+            NSRConfigureTCPSocket(forwardsock);
             if (fcntl(forwardsock, F_SETFL, fcntl(forwardsock, F_GETFL, 0) | O_NONBLOCK) == -1) {
+                lastError = errno;
                 NSRLog(@"failed to call fcntl for none-blocking for socket %d", forwardsock);
                 close(forwardsock);
                 continue;
@@ -321,17 +381,21 @@ static BOOL NSRWaitForSocketWritable(int sock, double timeoutSeconds) {
             int rv = connect(forwardsock, (struct sockaddr*)&address6, sizeof(struct sockaddr_in6));
             if (rv != 0) {
                 if (errno != EINPROGRESS && errno != EINTR) {
+                    lastError = errno;
                     NSRLog(@"socket failed to connect, trying next address");
                     close(forwardsock);
                     continue;
                 }
-                if (!NSRWaitForSocketWritable(forwardsock, [connectTimeout doubleValue])) {
+                int waitErr = 0;
+                if (!NSRWaitForSocketWritable(forwardsock, [connectTimeout doubleValue], &waitErr)) {
+                    lastError = waitErr ?: ETIMEDOUT;
                     NSRLog(@"socket failed to connect before deadline, trying next address");
                     close(forwardsock);
                     continue;
                 }
             }
             if (!useNonblocking && fcntl(forwardsock, F_SETFL, fcntl(forwardsock, F_GETFL, 0) & ~O_NONBLOCK) == -1) {
+                lastError = errno;
                 NSRLog(@"failed to restore blocking io for socket %d", forwardsock);
                 close(forwardsock);
                 continue;
@@ -341,6 +405,15 @@ static BOOL NSRWaitForSocketWritable(int sock, double timeoutSeconds) {
         } else {
             NSRLog(@"unrecognized address candidate size");
             continue;
+        }
+    }
+    if (failure) {
+        if (lastError == ETIMEDOUT) {
+            *failure = [NSString stringWithFormat:@"Connection to %@:%@ timed out.", targetHost, targetPort];
+        } else if (lastError == ECONNREFUSED) {
+            *failure = [NSString stringWithFormat:@"Connection refused by %@:%@.", targetHost, targetPort];
+        } else if (lastError != 0) {
+            *failure = [NSString stringWithFormat:@"Could not reach %@:%@ (%s).", targetHost, targetPort, strerror(lastError)];
         }
     }
     return 0;

@@ -11,6 +11,8 @@
 
 #import <arpa/inet.h>
 #import <netinet/in.h>
+#import <netinet/tcp.h>
+#import <poll.h>
 #import <sys/socket.h>
 #import <sys/select.h>
 #import <sys/time.h>
@@ -55,9 +57,9 @@
 /*
  the interval for sending keep alive packet, count in second
  [NSRemoteShell unsafeKeepAliveCheck] will skip
- if last success attempt was within the interval
+ if last attempt was within the interval
  */
-#define KEEPALIVE_INTERVAL 1
+#define KEEPALIVE_INTERVAL 5
 
 /*
  represent how many failure sending keep alive packet shall we ignore
@@ -66,7 +68,7 @@
  attempts are spaced by KEEPALIVE_INTERVAL, so the session is dropped
  after roughly interval times max retry seconds of continuous failure
  */
-#define KEEPALIVE_ERROR_TOLERANCE_MAX_RETRY 8
+#define KEEPALIVE_ERROR_TOLERANCE_MAX_RETRY 3
 
 /*
  represent max wait time of an operation with dispatch semaphore can wait
@@ -126,9 +128,11 @@ usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT); \
 #define SOCKET_QUEUE_MAXSIZE 16
 
 /*
- represent how much data shall we send per scp request
+ Transfer buffer size for SFTP reads/writes. libssh2 requests up to 4x the
+ read buffer ahead (capped by channel window), so 512 KiB fills the 2 MiB
+ SSH channel window and keeps pipelining full across high-RTT/lossy links.
  */
-#define SFTP_BUFFER_SIZE (BUFFER_SIZE)
+#define SFTP_BUFFER_SIZE (512 * 1024)
 
 /*
  represent how deep we can go while using sftp delete

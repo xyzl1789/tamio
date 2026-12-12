@@ -114,6 +114,9 @@ final class PaneModel: ObservableObject {
     }
 
     func show(_ browser: FileBrowser?) {
+        if let previous = self.browser as? RemoteBrowser, previous !== browser {
+            previous.disconnect()
+        }
         selection = []
         filter = ""
         cachedEntriesKey = nil

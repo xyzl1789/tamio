@@ -47,7 +47,10 @@ public class FileTransferManager: ObservableObject {
         {
             get = TamioStore.shared.identityGroup[uid]
         }
-        let object = FileTransferContext(machine: machine, identity: get)
+        // Both macOS and iOS browse via RemoteBrowser and transfer via TransferQueue;
+        // defer FileTransferContext's own SSH connection until inline editing needs it
+        // so opening Files does not hold a redundant idle SFTP session.
+        let object = FileTransferContext(machine: machine, identity: get, autoConnect: false)
         transfers.append(object)
     }
 

@@ -181,7 +181,17 @@ typedef void (^NSRemoteFileDeleteProgressBlock)(NSString *currentFile);
 - (BOOL)requestCreateDirAndWait:(NSString*)atPath;
 - (BOOL)requestDownloadFromFileAndWait:(NSString*)atPath
                            toLocalPath:(NSString*)toPath
-                            onProgress:(NSRemoteFileTransferProgressBlock _Nonnull)onProgress               withContinuationHandler:(BOOL (^)(void))continuationBlock;
+                            onProgress:(NSRemoteFileTransferProgressBlock _Nonnull)onProgress
+               withContinuationHandler:(BOOL (^)(void))continuationBlock;
+/// Downloads a byte range of a remote file (`offset` for `length` bytes, or to
+/// EOF when `length == 0`) directly into `toPath` at `offset` via pwrite without
+/// truncating existing bytes. Supports resumable and multi-stream downloads.
+- (BOOL)requestDownloadRangeFromFileAndWait:(NSString*)atPath
+                                toLocalPath:(NSString*)toPath
+                                     offset:(unsigned long long)offset
+                                     length:(unsigned long long)length
+                                 onProgress:(nullable void (^)(long long chunkBytesCompleted))onProgress
+                    withContinuationHandler:(nullable BOOL (^)(void))continuationBlock;
 
 #pragma mark destory
 

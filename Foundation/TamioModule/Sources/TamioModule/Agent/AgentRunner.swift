@@ -83,13 +83,8 @@ enum AgentRunner {
                     result.error = "This server has no password or key in Tamio."
                     return continuation.resume(returning: result)
                 }
-                if let jumpFailure = shell.prepareJumpTunnelIfNeeded(for: machine, timeout: connectTimeout) {
-                    result.error = jumpFailure
-                    return continuation.resume(returning: result)
-                }
-                shell.requestConnectAndWait()
-                guard shell.isConnected else {
-                    result.error = shell.hostKeyRefusal ?? shell.getLastError() ?? "Could not reach \(machine.remoteAddress):\(machine.remotePort)."
+                if let connectError = shell.connectWithTransientRetry(for: machine, connectTimeout: connectTimeout) {
+                    result.error = connectError
                     return continuation.resume(returning: result)
                 }
                 shell.authenticate(for: machine, identity: identity)

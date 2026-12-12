@@ -30,6 +30,13 @@ NS_ASSUME_NONNULL_BEGIN
                withConnectTimeout:(NSNumber*)connectTimeout
 ;
 
++ (int)createSocketWithTargetHost:(NSString*)targetHost
+                   withTargetPort:(NSNumber*)targetPort
+             requireNonblockingIO:(BOOL)useNonblocking
+               withConnectTimeout:(NSNumber*)connectTimeout
+                          failure:(NSString *_Nullable *_Nullable)failure
+;
+
 /// A connected socket whose other end is a running command: `command` is
 /// started with %h and %p replaced by the host and port, and its stdin and
 /// stdout are the SSH stream. Returns 0 when the command cannot be started,

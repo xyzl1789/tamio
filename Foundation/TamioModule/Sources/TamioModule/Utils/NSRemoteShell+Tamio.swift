@@ -191,4 +191,50 @@ public extension NSRemoteShell {
         return authenticate(for: machine, identity: identity, autoIdentities: autoIdentities, hint: hint)
             ? .success : .authenticateFailed
     }
+
+    /// True when a connection failure looks like a transient packet-loss timeout
+    /// worth one automatic retry with a wider handshake budget.
+    static func isTransientConnectTimeout(_ message: String?) -> Bool {
+        guard let lower = message?.lowercased(), !lower.isEmpty else { return false }
+        if lower.contains("refused") || lower.contains("host key") || lower.contains("resolve") {
+            return false
+        }
+        return lower.contains("timed out") || lower.contains("timeout")
+    }
+
+    /// Connects with one automatic retry when a lossy link causes the initial
+    /// TCP or SSH handshake to time out under the short default timeout.
+    /// Returns nil once connected, or a specific failure description.
+    func connectWithTransientRetry(
+        for machine: RDMachine,
+        connectTimeout: NSNumber,
+        shouldContinue: (() -> Bool)? = nil
+    ) -> String? {
+        KnownHosts.install()
+        let attemptConnect: (NSNumber) -> String? = { timeout in
+            self.setupConnectionTimeout(timeout)
+            if let jumpFailure = self.prepareJumpTunnelIfNeeded(for: machine, timeout: timeout) {
+                return jumpFailure
+            }
+            self.requestConnectAndWait()
+            if self.isConnected { return nil }
+            return self.hostKeyRefusal ?? self.getLastError() ?? "Could not reach \(machine.remoteAddress):\(machine.remotePort)."
+        }
+
+        guard let firstFailure = attemptConnect(connectTimeout) else { return nil }
+        if hostKeyRefusal != nil { return firstFailure }
+        guard shouldContinue?() ?? true, Self.isTransientConnectTimeout(firstFailure) else {
+            return firstFailure
+        }
+
+        requestDisconnectAndWait()
+        Thread.sleep(forTimeInterval: 0.4)
+        guard shouldContinue?() ?? true else { return firstFailure }
+
+        let retryTimeout = NSNumber(value: max(connectTimeout.doubleValue * 2.0, 12.0))
+        if let secondFailure = attemptConnect(retryTimeout) {
+            return secondFailure
+        }
+        return nil
+    }
 }

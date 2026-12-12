@@ -368,14 +368,12 @@ public final class AgentJobStore {
                     buffer.finish(exitCode: nil, error: "This server has no password or key in Tamio.")
                     return continuation.resume()
                 }
-                if let jumpFailure = shell.prepareJumpTunnelIfNeeded(for: machine, timeout: NSNumber(value: connectTimeoutSeconds)) {
-                    buffer.finish(exitCode: nil, error: jumpFailure)
-                    return continuation.resume()
-                }
-                shell.requestConnectAndWait()
-                guard shell.isConnected else {
-                    let reason = shell.hostKeyRefusal ?? shell.getLastError() ?? "Could not reach \(machine.remoteAddress):\(machine.remotePort)."
-                    buffer.finish(exitCode: nil, error: reason)
+                if let connectError = shell.connectWithTransientRetry(
+                    for: machine,
+                    connectTimeout: NSNumber(value: connectTimeoutSeconds),
+                    shouldContinue: { buffer.shouldContinue }
+                ) {
+                    buffer.finish(exitCode: nil, error: connectError)
                     return continuation.resume()
                 }
                 shell.authenticate(for: machine, identity: identity)

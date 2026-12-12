@@ -69,8 +69,11 @@ public extension FileTransferContext {
     static let editableSizeLimit: Int64 = 4 * 1024 * 1024
 
     /// Reads a remote file as UTF-8 text alongside its hash, metadata and permissions.
+    @MainActor
     func readTextDocument(at remotePath: String) async throws -> RemoteTextDocument {
-        guard connected else { throw RemoteTextFileError.notConnected }
+        if let connectError = await ensureConnected() {
+            throw RemoteTextFileError.transfer(connectError)
+        }
         let folder = try Self.makeScratchFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let local = folder.appendingPathComponent(URL(fileURLWithPath: remotePath).lastPathComponent)
@@ -85,10 +88,18 @@ public extension FileTransferContext {
         if let size = info.size, size > Self.editableSizeLimit {
             throw RemoteTextFileError.tooLarge(bytes: size, limit: Self.editableSizeLimit)
         }
-        let succeeded = await Self.background {
+        var succeeded = await Self.background {
             shell.requestDownload(fromFileAndWait: remotePath, toLocalPath: local.path) { _, _, _ in
             } withContinuationHandler: {
                 true
+            }
+        }
+        if !succeeded, !(shell.isConnected && shell.isConnectedFileTransfer), await ensureConnected() == nil {
+            succeeded = await Self.background {
+                shell.requestDownload(fromFileAndWait: remotePath, toLocalPath: local.path) { _, _, _ in
+                } withContinuationHandler: {
+                    true
+                }
             }
         }
         guard succeeded else {
@@ -112,6 +123,7 @@ public extension FileTransferContext {
     }
 
     /// Reads a remote file as UTF-8 text.
+    @MainActor
     func readText(at remotePath: String) async throws -> String {
         try await readTextDocument(at: remotePath).text
     }
@@ -120,6 +132,7 @@ public extension FileTransferContext {
     /// preserving original permissions, and renaming into place). When `expected`
     /// is supplied and `force` is false, verifies the remote file has not changed
     /// since it was loaded and throws `.remoteModified` if a conflict is detected.
+    @MainActor
     @discardableResult
     func writeTextDocument(
         _ text: String,
@@ -127,7 +140,9 @@ public extension FileTransferContext {
         expected: RemoteTextDocument? = nil,
         force: Bool = false
     ) async throws -> RemoteTextDocument {
-        guard connected else { throw RemoteTextFileError.notConnected }
+        if let connectError = await ensureConnected() {
+            throw RemoteTextFileError.transfer(connectError)
+        }
         let folder = try Self.makeScratchFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -234,6 +249,7 @@ public extension FileTransferContext {
     }
 
     /// Replaces a remote file's contents with `text` (UTF-8) atomically while preserving permissions.
+    @MainActor
     func writeText(_ text: String, to remotePath: String) async throws {
         _ = try await writeTextDocument(text, to: remotePath, expected: nil, force: true)
     }
