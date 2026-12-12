@@ -79,7 +79,7 @@ public struct WhatsNewRelease: Identifiable, Sendable {
 
 public enum WhatsNewCatalog {
     public static var currentAppVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.8.1"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.9.0"
     }
 
     public static func releaseNotesURL(for version: String = currentAppVersion) -> URL {
@@ -100,6 +100,52 @@ public enum WhatsNewCatalog {
 
     public static var releases: [WhatsNewRelease] {
         [
+            WhatsNewRelease(
+                version: "0.9.0",
+                releaseNotesURL: releaseNotesURL(for: "0.9.0"),
+                features: [
+                    WhatsNewFeature(
+                        id: "resumable-multistream-sftp",
+                        symbol: "arrow.down.circle.fill",
+                        tint: .blue,
+                        title: String(localized: "Resumable Multi-Stream SFTP & Link Resilience"),
+                        description: String(localized: "Downloads of 4 MiB or larger now split automatically across up to 4 parallel SFTP streams with .tamio-part chunk resume manifests and auto-retry, while TCP keepalives, poll()-driven I/O, 512 KiB pipelined uploads, and immediate dead-session teardown keep transfers fast and prevent wedged sessions on lossy links."),
+                        platform: .all
+                    ),
+                    WhatsNewFeature(
+                        id: "assistantkit-v03-protocols-mcp",
+                        symbol: "puzzlepiece.extension",
+                        tint: .purple,
+                        title: String(localized: "AssistantKit v0.3: Responses API, Hardened MCP & Config Sync"),
+                        description: String(localized: "Upgraded AssistantKit to v0.3.0 with OpenAI Responses API (/responses), Anthropic automatic Prompt Caching, custom HTTP headers & JSON body fields, curated model catalog overrides, real API token & cache-hit reporting, Streamable HTTP/SSE MCP with Keychain headers and an in-app editor, reply version history, audio inputs, and JSON config import/export."),
+                        platform: .all
+                    ),
+                    WhatsNewFeature(
+                        id: "assistantkit-v03-export-templates",
+                        symbol: "photo.badge.arrow.down",
+                        tint: .teal,
+                        title: String(localized: "Native Long-Image Export & Custom Chat Templates"),
+                        description: String(localized: "Preview and export full conversations with Export Image… (380pt / 680pt / 1200pt presets and Light/Dark themes) powered by native MarkdownTextView capture, manage custom templates across macOS, iOS, and SSH Copilot with Manage Templates…, and use Compact Context and Copy as Markdown directly from conversation menus."),
+                        platform: .all
+                    ),
+                    WhatsNewFeature(
+                        id: "apple-intelligence-full-tool-bridge",
+                        symbol: "sparkles",
+                        tint: .indigo,
+                        title: String(localized: "Universal Apple Intelligence Tool Bridging"),
+                        description: String(localized: "On-device Apple Intelligence and Private Cloud Compute now automatically bridge every active Tamio SSH tool, Ops Skill, and external MCP server through Ask/Agent mode rules, in-place approval cards, and activity traces."),
+                        platform: .all
+                    ),
+                    WhatsNewFeature(
+                        id: "ios-native-composer-zoom-glass",
+                        symbol: "keyboard",
+                        tint: .orange,
+                        title: String(localized: "Native UIKit AI Composer, Zoom Transitions & Haptics"),
+                        description: String(localized: "Replaced the iOS AI input with a native UIKit multiline composer featuring clipboard image and large-text paste, synchronized Liquid Glass tab-bar accessory morphing, overflow-free iOS 26/27 toolbars, iOS 18+ zoom transitions, and configurable haptic feedback strength."),
+                        platform: .iOS
+                    ),
+                ]
+            ),
             WhatsNewRelease(
                 version: "0.8.1",
                 releaseNotesURL: releaseNotesURL(for: "0.8.1"),

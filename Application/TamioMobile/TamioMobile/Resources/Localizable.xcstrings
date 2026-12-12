@@ -92292,6 +92292,754 @@
           }
         }
       }
+    },
+    "Compact Context" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compact Context"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンテキストを圧縮"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컨텍스트 압축"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "压缩上下文"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壓縮上下文"
+          }
+        }
+      }
+    },
+    "Copy as Markdown" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy as Markdown"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Markdown としてコピー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Markdown으로 복사"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制为 Markdown"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製為 Markdown"
+          }
+        }
+      }
+    },
+    "Copied as Markdown" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied as Markdown"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Markdown としてコピーしました"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Markdown으로 복사됨"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已复制为 Markdown"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已複製為 Markdown"
+          }
+        }
+      }
+    },
+    "Export Image…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export Image…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像を書き出す…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이미지 내보내기…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出长图…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯出長圖…"
+          }
+        }
+      }
+    },
+    "Manage Templates…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manage Templates…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テンプレートを管理…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "템플릿 관리…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理模板…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理範本…"
+          }
+        }
+      }
+    },
+    "Apple Intelligence · PCC" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence · PCC"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence · PCC"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence · PCC"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 智能 · PCC"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 智慧 · PCC"
+          }
+        }
+      }
+    },
+    "Switch Model" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch Model"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルを切り替え"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 전환"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换模型"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換模型"
+          }
+        }
+      }
+    },
+    "Incident Triage" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incident Triage"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インシデント調査"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "장애 긴급 분석"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "故障应急排查"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "故障應急排查"
+          }
+        }
+      }
+    },
+    "Linux & Docker Ops" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linux & Docker Ops"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linux・Docker 運用"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linux 및 Docker 운영"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linux 与 Docker 运维"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linux 與 Docker 維運"
+          }
+        }
+      }
+    },
+    "Security Auditor" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Security Auditor"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "セキュリティ監査"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보안 감사"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安全巡检审计"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安全巡檢稽核"
+          }
+        }
+      }
+    },
+    "Shell & Config Reviewer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell & Config Reviewer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シェル・設定レビュー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "셸 및 설정 리뷰어"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "脚本与配置审查"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "腳本與設定審查"
+          }
+        }
+      }
+    },
+    "Ops Skills (%lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ops Skills (%lld)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "運用スキル (%lld)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "운영 스킬 (%lld)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运维 Skills (%lld)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "維運 Skills (%lld)"
+          }
+        }
+      }
+    },
+    "Resumable Multi-Stream SFTP & Link Resilience" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resumable Multi-Stream SFTP & Link Resilience"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "レジューム対応マルチストリーム SFTP と回線耐性"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이어받기 멀티스트림 SFTP 및 회선 복원력"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "多流断点续传 SFTP 与弱网韧性"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "多流斷點續傳 SFTP 與弱網韌性"
+          }
+        }
+      }
+    },
+    "Downloads of 4 MiB or larger now split automatically across up to 4 parallel SFTP streams with .tamio-part chunk resume manifests and auto-retry, while TCP keepalives, poll()-driven I/O, 512 KiB pipelined uploads, and immediate dead-session teardown keep transfers fast and prevent wedged sessions on lossy links." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloads of 4 MiB or larger now split automatically across up to 4 parallel SFTP streams with .tamio-part chunk resume manifests and auto-retry, while TCP keepalives, poll()-driven I/O, 512 KiB pipelined uploads, and immediate dead-session teardown keep transfers fast and prevent wedged sessions on lossy links."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "4 MiB 以上のダウンロードは自動的に最大 4 本の並列 SFTP ストリームに分割され、.tamio-part のチャンク再開マニフェストと自動リトライに対応しました。さらに TCP Keepalive、poll() 駆動 I/O、512 KiB パイプラインアップロード、障害セッションの即時切断により、不安定な回線でも高速かつ固まりにくい転送を実現します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "4 MiB 이상 다운로드는 최대 4개의 병렬 SFTP 스트림으로 자동 분할되어 .tamio-part 청크 이어받기 매니페스트와 자동 재시도를 지원하며, TCP Keepalive, poll() 기반 I/O, 512 KiB 파이프라인 업로드, 끊긴 세션의 즉시 정리로 손실이 큰 회선에서도 빠르고 안정적인 전송을 유지합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大于等于 4 MiB 的文件下载现自动拆分为至多 4 路并行 SFTP 流，支持 .tamio-part 分片断点续传与自动重试；配合 TCP 保活、poll() 事件驱动 I/O、512 KiB 流水线上传与失效会话即时清理，显著提升丢包弱网下的传输速度并杜绝断连卡死。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大於等於 4 MiB 的檔案下載現自動拆分為至多 4 路並行 SFTP 串流，支援 .tamio-part 分片斷點續傳與自動重試；搭配 TCP 保活、poll() 事件驅動 I/O、512 KiB 管線上傳與失效工作階段即時清理，大幅提升弱網下的傳輸速度並避免斷線卡死。"
+          }
+        }
+      }
+    },
+    "AssistantKit v0.3: Responses API, Hardened MCP & Config Sync" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AssistantKit v0.3: Responses API, Hardened MCP & Config Sync"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AssistantKit v0.3：Responses API・強化 MCP・設定移行"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AssistantKit v0.3: Responses API, 강화된 MCP 및 설정 동기화"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AssistantKit v0.3：Responses API、强化 MCP 与配置迁移"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AssistantKit v0.3：Responses API、強化 MCP 與設定遷移"
+          }
+        }
+      }
+    },
+    "Upgraded AssistantKit to v0.3.0 with OpenAI Responses API (/responses), Anthropic automatic Prompt Caching, custom HTTP headers & JSON body fields, curated model catalog overrides, real API token & cache-hit reporting, Streamable HTTP/SSE MCP with Keychain headers and an in-app editor, reply version history, audio inputs, and JSON config import/export." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upgraded AssistantKit to v0.3.0 with OpenAI Responses API (/responses), Anthropic automatic Prompt Caching, custom HTTP headers & JSON body fields, curated model catalog overrides, real API token & cache-hit reporting, Streamable HTTP/SSE MCP with Keychain headers and an in-app editor, reply version history, audio inputs, and JSON config import/export."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AssistantKit を v0.3.0 へ刷新し、OpenAI Responses API（/responses）、Anthropic 自動 Prompt Caching、カスタム HTTP ヘッダー・JSON フィールド、モデルカタログと機能上書き、実測トークン・キャッシュ命中率表示、Keychain ヘッダー対応の Streamable HTTP/SSE MCP エディタ、返信バージョン履歴、音声入力、JSON 設定の書き出し・読み込みに対応しました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AssistantKit을 v0.3.0으로 업그레이드하여 OpenAI Responses API(/responses), Anthropic 자동 Prompt Caching, 사용자 지정 HTTP 헤더 및 JSON 필드, 모델 카탈로그 및 기능 재정의, 실제 API 토큰 및 캐시 적중 보고, Keychain 헤더를 지원하는 Streamable HTTP/SSE MCP 편집기, 답변 버전 기록, 오디오 입력 및 JSON 설정 가져오기/내보내기를 지원합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 AssistantKit 升级至 v0.3.0，新增 OpenAI Responses API（/responses）、Anthropic 自动 Prompt Caching、自定义 HTTP Headers 与额外 JSON 字段、精选模型目录与能力覆写、真实 API Token 与缓存命中统计、Keychain 保护 Header 的 Streamable HTTP/SSE MCP 与内置编辑器、回复版本历史、音频输入及 JSON 配置导入导出。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將 AssistantKit 升級至 v0.3.0，新增 OpenAI Responses API（/responses）、Anthropic 自動 Prompt Caching、自訂 HTTP Headers 與額外 JSON 欄位、精選模型目錄與能力覆寫、真實 API Token 與快取命中統計、Keychain 保護 Header 的 Streamable HTTP/SSE MCP 與內建編輯器、回覆版本歷史、音訊輸入及 JSON 設定匯入匯出。"
+          }
+        }
+      }
+    },
+    "Native Long-Image Export & Custom Chat Templates" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Native Long-Image Export & Custom Chat Templates"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ネイティブ長尺画像書き出し・カスタムチャットテンプレート"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "네이티브 긴 이미지 내보내기 및 사용자 지정 채팅 템플릿"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原生高清长图导出与自定义对话模板"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原生高畫質長圖匯出與自訂對話範本"
+          }
+        }
+      }
+    },
+    "Preview and export full conversations with Export Image… (380pt / 680pt / 1200pt presets and Light/Dark themes) powered by native MarkdownTextView capture, manage custom templates across macOS, iOS, and SSH Copilot with Manage Templates…, and use Compact Context and Copy as Markdown directly from conversation menus." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preview and export full conversations with Export Image… (380pt / 680pt / 1200pt presets and Light/Dark themes) powered by native MarkdownTextView capture, manage custom templates across macOS, iOS, and SSH Copilot with Manage Templates…, and use Compact Context and Copy as Markdown directly from conversation menus."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ネイティブ MarkdownTextView 描画による「画像を書き出す…」（380pt / 680pt / 1200pt プリセットとライト／ダーク切替対応）で長い会話も欠けずにプレビュー・保存でき、macOS・iOS・SSH Copilot 全体で「テンプレートを管理…」からカスタムテンプレートを作成・編集できます。会話メニューから「コンテキストを圧縮」や「Markdown としてコピー」もすぐ実行可能です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "네이티브 MarkdownTextView 캡처 기반의 '이미지 내보내기…'(380pt / 680pt / 1200pt 프리셋 및 라이트/다크 미리보기)로 긴 대화도 잘림 없이 저장하고, macOS·iOS·SSH Copilot 전역의 '템플릿 관리…'에서 맞춤 템플릿을 관리하며, 대화 메뉴에서 '컨텍스트 압축'과 'Markdown으로 복사'를 바로 실행할 수 있습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "基于原生 MarkdownTextView 离屏渲染提供「导出长图…」（支持 380pt / 680pt / 1200pt 宽度预设与明暗外观实时预览），支持在 macOS、iOS 与终端 SSH Copilot 中通过「管理模板…」创建和编辑自定义运维模板，并可在会话菜单直接执行「压缩上下文」与「复制为 Markdown」。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "基於原生 MarkdownTextView 離屏算繪提供「匯出長圖…」（支援 380pt / 680pt / 1200pt 寬度預設與明暗外觀即時預覽），支援在 macOS、iOS 與終端 SSH Copilot 中透過「管理範本…」建立和編輯自訂維運範本，並可在工作階段選單直接執行「壓縮上下文」與「複製為 Markdown」。"
+          }
+        }
+      }
+    },
+    "Universal Apple Intelligence Tool Bridging" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Universal Apple Intelligence Tool Bridging"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence の全ツール自動ブリッジ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence 전체 도구 자동 브리징"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 智能全量工具自动桥接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 智慧全量工具自動橋接"
+          }
+        }
+      }
+    },
+    "On-device Apple Intelligence and Private Cloud Compute now automatically bridge every active Tamio SSH tool, Ops Skill, and external MCP server through Ask/Agent mode rules, in-place approval cards, and activity traces." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On-device Apple Intelligence and Private Cloud Compute now automatically bridge every active Tamio SSH tool, Ops Skill, and external MCP server through Ask/Agent mode rules, in-place approval cards, and activity traces."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オンデバイス Apple Intelligence と Private Cloud Compute が有効なすべての Tamio SSH ツール、Ops スキル、外部 MCP サーバーを自動ブリッジし、Ask/Agent モード制御、インライン承認カード、アクティビティ履歴をそのまま利用できるようになりました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "온디바이스 Apple Intelligence 및 Private Cloud Compute가 활성화된 모든 Tamio SSH 도구, Ops 스킬, 외부 MCP 서버를 자동으로 브리징하여 Ask/Agent 모드 규칙, 인라인 승인 카드 및 활동 추적을 그대로 적용합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "端侧 Apple 智能与 Private Cloud Compute 现自动桥接全部已启用的 Tamio SSH 工具、运维技能与外部 MCP 服务，完整遵循 Ask/Agent 模式权限、行内审批卡片与活动轨迹记录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "端側 Apple 智慧與 Private Cloud Compute 現自動橋接全部已啟用的 Tamio SSH 工具、維運技能與外部 MCP 服務，完整遵循 Ask/Agent 模式權限、行內核准卡片與活動軌跡記錄。"
+          }
+        }
+      }
+    },
+    "Native UIKit AI Composer, Zoom Transitions & Haptics" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Native UIKit AI Composer, Zoom Transitions & Haptics"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ネイティブ UIKit AI 入力欄・Zoom トランジション・触覚設定"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "네이티브 UIKit AI 입력기, Zoom 전환 및 햅틱 설정"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原生 UIKit AI 输入框、Zoom 转场与触觉反馈"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原生 UIKit AI 輸入框、Zoom 轉場與觸覺回饋"
+          }
+        }
+      }
+    },
+    "Replaced the iOS AI input with a native UIKit multiline composer featuring clipboard image and large-text paste, synchronized Liquid Glass tab-bar accessory morphing, overflow-free iOS 26/27 toolbars, iOS 18+ zoom transitions, and configurable haptic feedback strength." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replaced the iOS AI input with a native UIKit multiline composer featuring clipboard image and large-text paste, synchronized Liquid Glass tab-bar accessory morphing, overflow-free iOS 26/27 toolbars, iOS 18+ zoom transitions, and configurable haptic feedback strength."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS の AI 入力欄をネイティブ UIKit マルチラインエディタへ刷新し、クリップボードからの画像・長文貼り付け、Liquid Glass タブバーアクセサリの滑らかな連動、iOS 26/27 ツールバーの溢れ防止、iOS 18+ Zoom トランジション、触覚フィードバック強度設定に対応しました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS AI 입력란을 클립보드 이미지·장문 붙여넣기를 지원하는 네이티브 UIKit 멀티라인 편집기로 교체하고, Liquid Glass 탭바 액세서리 연동, iOS 26/27 툴바 오버플로 방지, iOS 18+ Zoom 전환 및 햅틱 강도 설정을 통합했습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 iOS AI 输入框升级为原生 UIKit 多行编辑器，支持剪贴板粘贴图片与长文本转附件、Liquid Glass 底部栏焦点同步变形、iOS 26/27 工具栏防溢出排版、iOS 18+ 原生 Zoom 转场以及可调节触觉反馈强度。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將 iOS AI 輸入框升級為原生 UIKit 多行編輯器，支援剪貼簿貼上圖片與長文字轉附件、Liquid Glass 底部列焦點同步變形、iOS 26/27 工具列防溢出排版、iOS 18+ 原生 Zoom 轉場以及可調節觸覺回饋強度。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

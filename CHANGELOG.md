@@ -13,6 +13,16 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+### Added
+- **Resumable, multi-stream SFTP downloads for large files.** Downloads stage into `.tamio-part` files with per-chunk resume manifests, automatically split files of 4 MiB or larger across up to 4 parallel work-stealing SFTP streams (2 over jump hosts or `ProxyCommand`), auto-retry dropped chunks, and resume completed chunks on retry instead of restarting from zero.
+
+### Changed
+- **Updated `Packages/AssistantKit` to v0.3.0 (`MarkdownView` 4.9.1) and integrated its new protocol, MCP, capture, template, and iOS composer capabilities across macOS and iOS.** Adds OpenAI Responses API (`/responses`), Anthropic automatic Prompt Caching breakpoints, `developer` role, `preservedThinking`, `extraFields` passthrough, custom HTTP headers & additional JSON body fields, curated `AIModelCatalog` with manual capability overrides, real API token & cache-hit reporting, hardened Streamable HTTP/SSE MCP transport with Keychain-stored sensitive headers and a dedicated MCP server editor sheet on macOS and iOS, non-destructive reply version history, externalized binary attachment storage, multimodal audio input and live streaming generated-image rendering, Markdown-aware citations, and JSON configuration import/export in AI preferences. Wires **Export Image…** (`AssistantConversationExportSheet` with `380pt`/`680pt`/`1200pt` presets, Light/Dark preview, and native `MarkdownTextView` capture), **Manage Templates…** (`AssistantChatTemplatesSheet` plus SSH/Ops built-in templates), **Compact Context** and **Copy as Markdown** actions, universal Apple `FoundationModels` tool bridging (so Apple Intelligence and PCC invoke every active Tamio tool, skill, and MCP server through the in-place approval gate and activity trace), reactive configurable haptic feedback, iOS 18+ zoom transitions, native UIKit `IOSComposerTextView` focus integration, and iOS 26/27 Liquid Glass toolbar overflow fixes while preserving Tamio's bounded multi-line command scroll containers (`AssistantBoundedScrollView`).
+- **Faster, more resilient SFTP transfers and SSH connections on lossy links.** Enabled `TCP_NODELAY` and kernel TCP keepalives (`SO_KEEPALIVE`), replaced `usleep` busy-polling in `NSRemoteShell` with `poll()` on libssh2 block directions, increased the SFTP transfer buffer to 512 KiB with sliding-window pipelined uploads, decoupled the mid-transfer stall timeout (at least 30 s) from the short connect timeout, and added one automatic retry with a wider handshake window for transient MCP connect timeouts.
+
+### Fixed
+- **SFTP sessions no longer stay wedged after a link drop or block teardown.** Fatal SFTP transport and timeout errors now disconnect immediately instead of reusing a desynchronized `libssh2` SFTP state machine, `RemoteBrowser` runs on a per-server serial queue and auto-reconnects once on dropped reads, `NSRemoteShell` releases its request queue lock before running blocking transfers and interrupts stalled sockets during disconnect/cancel, opening Files no longer holds an extra unused duplicate SSH connection, `TransferQueue.retry` preserves sudo credentials, and handshake/socket failures now report the actual reason instead of clobbering `lastError` with a generic "Could not reach".
+
 ## [0.8.1] - 2026-12-10
 
 ### Changed
