@@ -13,6 +13,8 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-12
+
 ### Added
 - **Resumable, multi-stream SFTP downloads for large files.** Downloads stage into `.tamio-part` files with per-chunk resume manifests, automatically split files of 4 MiB or larger across up to 4 parallel work-stealing SFTP streams (2 over jump hosts or `ProxyCommand`), auto-retry dropped chunks, and resume completed chunks on retry instead of restarting from zero.
 
