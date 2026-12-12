@@ -63,6 +63,33 @@ public final class AssistantManager {
         didSet { defaults.set(composerSendBehavior.rawValue, forKey: composerSendBehaviorKey) }
     }
 
+    /// Last non-off haptic intensity remembered so re-enabling restores the user's choice.
+    public private(set) var lastActiveHapticStrength: AssistantHapticStrength {
+        didSet { defaults.set(lastActiveHapticStrength.rawValue, forKey: lastActiveHapticStrengthKey) }
+    }
+
+    /// User-configurable tactile feedback intensity (`off`, `light`, `medium`, `strong`).
+    public var hapticStrength: AssistantHapticStrength {
+        didSet {
+            defaults.set(hapticStrength.rawValue, forKey: hapticStrengthKey)
+            if hapticStrength.isEnabled, lastActiveHapticStrength != hapticStrength {
+                lastActiveHapticStrength = hapticStrength
+            }
+        }
+    }
+
+    /// Convenience binding toggling haptic feedback on/off while preserving the chosen intensity.
+    public var hapticsEnabled: Bool {
+        get { hapticStrength.isEnabled }
+        set {
+            if newValue {
+                hapticStrength = lastActiveHapticStrength.isEnabled ? lastActiveHapticStrength : .medium
+            } else {
+                hapticStrength = .off
+            }
+        }
+    }
+
     /// Automatically turns large pasted clipboard text into a `.textFile` attachment.
     public var pasteLargeTextAsAttachment: Bool {
         didSet { defaults.set(pasteLargeTextAsAttachment, forKey: pasteLargeTextAsAttachmentKey) }
@@ -112,6 +139,38 @@ public final class AssistantManager {
     @ObservationIgnored public var onApprovalResolved: (@MainActor (AssistantApprovalRequest, AssistantApprovalDecision) -> Void)?
 
     @ObservationIgnored private var onDeviceToolsBox: AnyObject?
+    @ObservationIgnored private var customBackends: [String: any AssistantLLMBackend] = [:]
+
+    // MARK: - Custom / Local Inference Backends
+
+    /// Registers a pluggable `AssistantLLMBackend` (e.g. local MLX or llama.cpp engine)
+    /// referenced by `AIProviderConfig.customBackendID`.
+    public func registerBackend(_ backend: any AssistantLLMBackend) {
+        customBackends[backend.id] = backend
+    }
+
+    /// Removes a previously registered custom inference backend.
+    public func unregisterBackend(id: String) {
+        customBackends.removeValue(forKey: id)
+    }
+
+    /// Looks up a registered custom backend by its identifier.
+    public func backend(id: String) -> (any AssistantLLMBackend)? {
+        customBackends[id]
+    }
+
+    /// All currently registered custom/local inference backends sorted by display name.
+    public var registeredBackends: [any AssistantLLMBackend] {
+        customBackends.values.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+    }
+
+    /// Cooperatively asks all registered custom backends to release GPU/RAM residency.
+    public func offloadRegisteredBackends() async {
+        let backends = Array(customBackends.values)
+        for backend in backends {
+            await backend.offloadResources()
+        }
+    }
 
     #if canImport(FoundationModels)
     @available(macOS 26.0, iOS 26.0, *)
@@ -154,6 +213,8 @@ public final class AssistantManager {
     private let inlineActivityStepsKey: String
     private let enabledToolGroupsKey: String
     private let composerSendBehaviorKey: String
+    private let hapticStrengthKey: String
+    private let lastActiveHapticStrengthKey: String
     private let pasteLargeTextAsAttachmentKey: String
     private let largeTextPasteThresholdKey: String
     private let additionalSystemPromptKey: String
@@ -224,6 +285,8 @@ public final class AssistantManager {
         self.inlineActivityStepsKey = "\(ns).inlineActivitySteps"
         self.enabledToolGroupsKey = "\(ns).enabledToolGroups"
         self.composerSendBehaviorKey = "\(ns).composerSendBehavior"
+        self.hapticStrengthKey = "\(ns).hapticStrength"
+        self.lastActiveHapticStrengthKey = "\(ns).lastActiveHapticStrength"
         self.pasteLargeTextAsAttachmentKey = "\(ns).pasteLargeTextAsAttachment"
         self.largeTextPasteThresholdKey = "\(ns).largeTextPasteThreshold"
         self.additionalSystemPromptKey = "\(ns).additionalSystemPrompt"
@@ -241,6 +304,28 @@ public final class AssistantManager {
         } else {
             self.composerSendBehavior = configuration.defaultComposerSendBehavior
         }
+        let defaultActiveStrength: AssistantHapticStrength = configuration.defaultHapticStrength.isEnabled
+            ? configuration.defaultHapticStrength
+            : .medium
+        if let rawLastActive = defaults.string(forKey: lastActiveHapticStrengthKey),
+           let parsedLast = AssistantHapticStrength(rawValue: rawLastActive),
+           parsedLast.isEnabled
+        {
+            self.lastActiveHapticStrength = parsedLast
+        } else {
+            self.lastActiveHapticStrength = defaultActiveStrength
+        }
+        if let rawHaptic = defaults.string(forKey: hapticStrengthKey),
+           let parsedHaptic = AssistantHapticStrength(rawValue: rawHaptic)
+        {
+            self.hapticStrength = parsedHaptic
+            if parsedHaptic.isEnabled {
+                self.lastActiveHapticStrength = parsedHaptic
+            }
+        } else {
+            self.hapticStrength = configuration.defaultHapticStrength
+        }
+
         self.pasteLargeTextAsAttachment = defaults.object(forKey: pasteLargeTextAsAttachmentKey) as? Bool ?? true
         let savedThreshold = defaults.integer(forKey: largeTextPasteThresholdKey)
         self.largeTextPasteThreshold = savedThreshold >= 128 ? savedThreshold : configuration.defaultLargeTextPasteThreshold
@@ -582,6 +667,13 @@ public final class AssistantManager {
             }
             return nil
         }()
+        if let config,
+           config.capabilitiesOverride == nil,
+           let backendID = config.customBackendID,
+           let customBackend = customBackends[backendID]
+        {
+            return customBackend.capabilities(for: config.model)
+        }
         return AssistantModelCapabilities.resolved(for: selection, config: config)
     }
 
@@ -593,6 +685,168 @@ public final class AssistantManager {
     ) -> Bool {
         guard !activeModelCapabilities(for: conversationID).contains(.visual) else { return false }
         return attachments.contains(where: \.requiresVisualInput)
+    }
+
+    /// True when `attachments` contains audio clip(s) without text transcripts and the
+    /// selected model does not advertise `.auditory` capability.
+    public func hasUnsupportedAudioAttachments(
+        _ attachments: [AssistantAttachment],
+        for conversationID: UUID? = nil
+    ) -> Bool {
+        guard !activeModelCapabilities(for: conversationID).contains(.auditory) else { return false }
+        return attachments.contains(where: \.requiresAuditoryInput)
+    }
+
+    // MARK: - Config Exchange (Export / Import)
+
+    /// Exports providers, MCP servers, and chat templates into a portable JSON bundle.
+    /// API keys and sensitive HTTP headers are omitted unless `includeSecrets` is `true`.
+    public func exportConfigBundle(
+        providerIDs: Set<String>? = nil,
+        mcpServerIDs: Set<UUID>? = nil,
+        templateIDs: Set<UUID>? = nil,
+        includeSecrets: Bool = false
+    ) async -> AssistantConfigExchangeBundle {
+        let selectedProviders = providerStore.providers.filter { provider in
+            providerIDs.map { $0.contains(provider.id) } ?? true
+        }
+        let selectedServers = mcpService.servers.filter { server in
+            mcpServerIDs.map { $0.contains(server.id) } ?? true
+        }
+        let selectedTemplates = templateStore.templates.filter { template in
+            templateIDs.map { $0.contains(template.id) } ?? !template.isBuiltIn
+        }
+
+        var apiKeys: [String: String] = [:]
+        if includeSecrets {
+            for provider in selectedProviders {
+                if let key = await providerStore.apiKeyAsync(for: provider.id), !key.isEmpty {
+                    apiKeys[provider.id] = key
+                }
+            }
+        }
+
+        let rawBundle = AssistantConfigExchangeBundle(
+            includesSecrets: includeSecrets,
+            providers: selectedProviders,
+            providerAPIKeys: apiKeys,
+            mcpServers: selectedServers,
+            templates: selectedTemplates
+        )
+        return includeSecrets ? rawBundle : rawBundle.redacted()
+    }
+
+    /// Imports providers, MCP servers, and chat templates from a portable bundle.
+    /// When `replaceExisting` is `true`, items with matching IDs are updated in place
+    /// (preserving local Keychain secrets if the incoming bundle is redacted).
+    /// When `replaceExisting` is `false`, colliding IDs are cloned with fresh IDs so
+    /// existing local items are never overwritten.
+    @discardableResult
+    public func importConfigBundle(
+        _ bundle: AssistantConfigExchangeBundle,
+        replaceExisting: Bool = true
+    ) throws -> AssistantConfigExchangeImportSummary {
+        var summary = AssistantConfigExchangeImportSummary()
+
+        for incoming in bundle.providers {
+            let suppliedKey = bundle.providerAPIKeys[incoming.id]
+            if let existing = providerStore.provider(id: incoming.id) {
+                if replaceExisting {
+                    var merged = incoming
+                    if !bundle.includesSecrets {
+                        let existingSecrets = AssistantMCPService.partitionHeaders(existing.customHeaders).sensitive
+                        for (k, v) in existingSecrets where merged.customHeaders[k] == nil {
+                            merged.customHeaders[k] = v
+                        }
+                    }
+                    try providerStore.updateProvider(merged, apiKey: suppliedKey)
+                    summary.updatedProviders += 1
+                } else {
+                    let cloned = AIProviderConfig(
+                        id: UUID().uuidString,
+                        name: incoming.name,
+                        kind: incoming.kind,
+                        baseURL: incoming.baseURL,
+                        appendV1Suffix: incoming.appendV1Suffix,
+                        model: incoming.model,
+                        availableModels: incoming.availableModels,
+                        pinnedModels: incoming.pinnedModels,
+                        customUserAgent: incoming.customUserAgent,
+                        customIcon: incoming.customIcon,
+                        wireFormatOverride: incoming.wireFormatOverride,
+                        customHeaders: incoming.customHeaders,
+                        additionalBodyFields: incoming.additionalBodyFields,
+                        capabilitiesOverride: incoming.capabilitiesOverride,
+                        temperature: incoming.temperature,
+                        maxOutputTokens: incoming.maxOutputTokens,
+                        customBackendID: incoming.customBackendID,
+                        isEnabled: incoming.isEnabled,
+                        createdAt: Date()
+                    )
+                    try providerStore.addProvider(cloned, apiKey: suppliedKey, makeActive: false)
+                    summary.importedProviders += 1
+                }
+            } else {
+                try providerStore.addProvider(incoming, apiKey: suppliedKey, makeActive: false)
+                summary.importedProviders += 1
+            }
+        }
+
+        for incoming in bundle.mcpServers {
+            if let existing = mcpService.servers.first(where: { $0.id == incoming.id }) {
+                if replaceExisting {
+                    var merged = incoming
+                    if !bundle.includesSecrets {
+                        let existingSecrets = AssistantMCPService.partitionHeaders(existing.headers).sensitive
+                        for (k, v) in existingSecrets where merged.headers[k] == nil {
+                            merged.headers[k] = v
+                        }
+                    }
+                    mcpService.upsert(merged)
+                    summary.updatedMCPServers += 1
+                } else {
+                    let cloned = AssistantMCPServerConfig(
+                        id: UUID(),
+                        name: incoming.name,
+                        endpointURL: incoming.endpointURL,
+                        transport: incoming.transport,
+                        headers: incoming.headers,
+                        isEnabled: incoming.isEnabled,
+                        requireApproval: incoming.requireApproval
+                    )
+                    mcpService.upsert(cloned)
+                    summary.importedMCPServers += 1
+                }
+            } else {
+                mcpService.upsert(incoming)
+                summary.importedMCPServers += 1
+            }
+        }
+
+        for incoming in bundle.templates {
+            if templateStore.template(id: incoming.id) != nil {
+                if replaceExisting {
+                    templateStore.upsert(incoming)
+                    summary.updatedTemplates += 1
+                } else {
+                    let cloned = AssistantChatTemplate(
+                        id: UUID(),
+                        name: incoming.name,
+                        icon: incoming.icon,
+                        systemPrompt: incoming.systemPrompt,
+                        inheritDefaultPrompt: incoming.inheritDefaultPrompt,
+                        isBuiltIn: false
+                    )
+                    templateStore.upsert(cloned)
+                    summary.importedTemplates += 1
+                }
+            } else {
+                templateStore.upsert(incoming)
+                summary.importedTemplates += 1
+            }
+        }
+
+        return summary
     }
 
     public var isReadyToChat: Bool {
@@ -741,12 +995,16 @@ public final class AssistantManager {
                 text: msg.text,
                 reasoning: msg.reasoning,
                 thinkingDuration: msg.thinkingDuration,
+                thinkingSignature: msg.thinkingSignature,
                 isPlaceholderText: msg.isPlaceholderText,
                 turnGroupID: msg.turnGroupID,
                 toolExecution: msg.toolExecution,
                 attachments: msg.attachments,
                 timestamp: msg.timestamp,
-                modelLabel: msg.modelLabel
+                promptTimestamp: msg.promptTimestamp,
+                modelLabel: msg.modelLabel,
+                tokenUsage: msg.tokenUsage,
+                previousVersions: msg.previousVersions
             )
         }
         let copyTitle = String(localized: "\(source.title) Copy", bundle: .module)
@@ -1069,9 +1327,26 @@ public final class AssistantManager {
         }
     }
 
-    public func buildInstructions(for conversationID: UUID, compactForOnDevice: Bool) -> String {
-        let conv = conversation(id: conversationID) ?? activeConversation
-        let baseDefault = conv.effectiveMode == .ask
+    /// Freezes the base + template + additional system prompt onto `conversationID`
+    /// the first time a message is sent so future global setting edits never break Prompt Caching.
+    internal func freezeSystemPromptIfNeeded(for conversationID: UUID) {
+        guard let conv = conversation(id: conversationID) else { return }
+        let mode = conv.effectiveMode
+        if let existing = conv.frozenSystemPrompt,
+           !existing.isEmpty,
+           conv.frozenSystemPromptMode == mode
+        {
+            return
+        }
+        let snapshot = composeBaseSystemPrompt(for: conv, mode: mode)
+        updateMetadata(conversationID) { item in
+            item.frozenSystemPrompt = snapshot
+            item.frozenSystemPromptMode = mode
+        }
+    }
+
+    private func composeBaseSystemPrompt(for conv: AssistantConversation, mode: AssistantInteractionMode) -> String {
+        let baseDefault = mode == .ask
             ? configuration.askModeSystemPrompt
             : configuration.agentModeSystemPrompt
 
@@ -1092,15 +1367,47 @@ public final class AssistantManager {
         if !extraPrompt.isEmpty {
             prompt += "\n\n" + extraPrompt
         }
+        return prompt
+    }
+
+    public func buildInstructions(for conversationID: UUID, compactForOnDevice: Bool) -> String {
+        let conv = conversation(id: conversationID) ?? activeConversation
+        let mode = conv.effectiveMode
+
+        var prompt: String
+        if let frozen = conv.frozenSystemPrompt,
+           !frozen.isEmpty,
+           conv.frozenSystemPromptMode == mode
+        {
+            prompt = frozen
+        } else {
+            prompt = composeBaseSystemPrompt(for: conv, mode: mode)
+        }
 
         if includeDynamicSystemInfo, !compactForOnDevice {
+            let selection = effectiveSelection(for: conversationID)
             let modelLabel = activeModelLabel(for: conversationID)
-            let day = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
-            var infoParts = ["Current date: \(day)"]
+            let localeID = Locale.current.identifier
+            var infoParts: [String] = []
+            // Remote providers keep volatile timestamps inside per-turn user `<context>`
+            // blocks so the system prefix remains byte-stable for Prompt Caching.
+            // On-device / PCC sessions place date context in system instructions.
+            switch selection {
+            case .appleIntelligence, .applePrivateCloudCompute:
+                let day = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
+                infoParts.append("Current date: \(day)")
+            case .custom:
+                break
+            }
             if !modelLabel.isEmpty {
                 infoParts.append("Active model: \(modelLabel)")
             }
-            prompt += "\n\n" + infoParts.joined(separator: " · ")
+            if !localeID.isEmpty {
+                infoParts.append("User locale: \(localeID)")
+            }
+            if !infoParts.isEmpty {
+                prompt += "\n\n" + infoParts.joined(separator: " · ")
+            }
         }
 
         if let dynamic = dynamicSystemContextProvider?(conv, compactForOnDevice),

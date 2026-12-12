@@ -2,8 +2,9 @@
 //  AssistantMacPopovers.swift
 //  AssistantUI
 //
-//  Brand-rich macOS popovers for Provider/Model switching, Context Window &
-//  Memory controls, and searchable Model Preset filtering.
+//  Apple-native macOS popovers for Provider/Model switching (cross-provider
+//  search, non-destructive left-rail preview, hover-revealed pinning, understated
+//  capability glyphs), Context Window & Memory controls, and Model Presets.
 //
 
 import AssistantKit
@@ -11,7 +12,7 @@ import SwiftUI
 
 #if os(macOS)
 
-// MARK: - Searchable Provider & Model Popover
+// MARK: - Searchable Dual-Pane Provider & Model Popover
 
 public struct AssistantMacProviderModelPopover: View {
     @Environment(\.dismiss) private var dismiss
@@ -21,8 +22,15 @@ public struct AssistantMacProviderModelPopover: View {
     let conversationID: UUID
     let onOpenProvidersSheet: () -> Void
 
-    @State private var expandedProviderID: String?
+    @State private var inspectedProviderID: String?
+    @State private var hoveredProviderID: String?
+    @State private var hoveredModelKey: String?
     @State private var modelSearch = ""
+    @State private var modelFilter: AIModelFilter = .all
+    @State private var selectedVendorKey: String?
+    @State private var isRefreshing = false
+    @State private var refreshStatus: String?
+    @FocusState private var searchFocused: Bool
 
     public init(
         assistant: AssistantManager,
@@ -47,17 +55,25 @@ public struct AssistantMacProviderModelPopover: View {
         return nil
     }
 
-    private var selectedProviderForModels: AIProviderConfig? {
-        let targetID = expandedProviderID ?? activeCustomProviderID
+    private var inspectedProvider: AIProviderConfig? {
+        let targetID = inspectedProviderID ?? activeCustomProviderID ?? providerStore.enabledProviders.first?.id
         return targetID.flatMap { providerStore.provider(id: $0) }
     }
 
-    private var filteredModels: [String] {
-        guard let provider = selectedProviderForModels else { return [] }
-        let all = provider.mergedModels
-        let q = modelSearch.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return all }
-        return all.filter { $0.lowercased().contains(q) }
+    private var trimmedSearch: String {
+        modelSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isSearchingGlobally: Bool {
+        !trimmedSearch.isEmpty
+    }
+
+    private var hasActiveFilter: Bool {
+        modelFilter != .all || selectedVendorKey != nil
+    }
+
+    private var activeCapabilities: AssistantModelCapabilities {
+        assistant.activeModelCapabilities(for: conversationID)
     }
 
     public static func formatCompactTokens(_ tokens: Int) -> String {
@@ -65,217 +81,618 @@ public struct AssistantMacProviderModelPopover: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                AssistantCapsLabel(String(localized: "Providers", bundle: .module))
-                    .padding(.horizontal, 6)
+        VStack(spacing: 0) {
+            topSearchBar
 
-                if appleReady {
-                    providerRow(
-                        title: String(localized: "Apple Intelligence (On-Device)", bundle: .module),
-                        subtitle: String(localized: "Private on-device model", bundle: .module),
-                        source: .appleIntelligence,
-                        selected: effectiveSelection == .appleIntelligence
-                    ) {
-                        assistant.setActiveConversationProvider(.appleIntelligence)
-                        dismiss()
-                    }
-                }
-                if pccReady {
-                    providerRow(
-                        title: String(localized: "Apple Intelligence (PCC)", bundle: .module),
-                        subtitle: String(localized: "Private Cloud Compute", bundle: .module),
-                        source: .appleIntelligence,
-                        selected: effectiveSelection == .applePrivateCloudCompute
-                    ) {
-                        assistant.setActiveConversationProvider(.applePrivateCloudCompute)
-                        dismiss()
-                    }
-                }
+            Divider()
 
-                if !providerStore.enabledProviders.isEmpty {
-                    if appleReady || pccReady { Divider().padding(.vertical, 2) }
-                    ForEach(providerStore.enabledProviders) { provider in
-                        let isActive = effectiveSelection == .custom(providerId: provider.id)
-                        let isInspecting = selectedProviderForModels?.id == provider.id
-                        HStack(spacing: 6) {
-                            providerRow(
-                                title: provider.name,
-                                subtitle: provider.model,
-                                source: .from(provider: provider),
-                                selected: isActive
-                            ) {
-                                assistant.setActiveConversationProvider(.custom(providerId: provider.id), modelOverride: provider.model)
-                                expandedProviderID = provider.id
-                                if provider.mergedModels.count <= 1 {
-                                    dismiss()
-                                }
-                            }
-
-                            if provider.mergedModels.count > 1 {
-                                Button {
-                                    expandedProviderID = provider.id
-                                    modelSearch = ""
-                                } label: {
-                                    Text("\(provider.mergedModels.count)")
-                                        .font(.caption2.weight(.semibold).monospacedDigit())
-                                        .foregroundStyle(isInspecting ? theme.accentColor : .secondary)
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 3)
-                                        .background(
-                                            isInspecting ? theme.accentFill : Color.primary.opacity(0.06),
-                                            in: Capsule()
-                                        )
-                                }
-                                .buttonStyle(.plain)
-                                .help(String(localized: "Browse models", bundle: .module))
-                            }
-                        }
-                    }
-                }
-            }
-
-            if let provider = selectedProviderForModels, provider.mergedModels.count > 1 {
-                Divider()
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack {
-                        AssistantCapsLabel(String(localized: "\(provider.name) Models", bundle: .module))
-                        Spacer()
-                        Text("\(filteredModels.count)")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.tertiary)
-                    }
-                    .padding(.horizontal, 4)
-
-                    HStack(spacing: 6) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.tertiary)
-                        TextField(String(localized: "Search models…", bundle: .module), text: $modelSearch)
-                            .textFieldStyle(.plain)
-                            .font(.caption)
-                        if !modelSearch.isEmpty {
-                            Button { modelSearch = "" } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(theme.secondarySurfaceColor, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .strokeBorder(theme.borderColor, lineWidth: 0.5)
-                    )
-
-                    let activeModel = effectiveSelection == .custom(providerId: provider.id)
-                        ? assistant.activeModelLabel(for: conversationID)
-                        : provider.model
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 2) {
-                            ForEach(filteredModels, id: \.self) { m in
-                                let isCurrent = effectiveSelection == .custom(providerId: provider.id) && activeModel == m
-                                Button {
-                                    assistant.setActiveConversationModel(m, for: provider.id)
-                                    dismiss()
-                                } label: {
-                                    HStack(spacing: 7) {
-                                        Image(systemName: isCurrent ? "checkmark" : "cpu")
-                                            .font(.system(size: 10.5, weight: .semibold))
-                                            .foregroundStyle(isCurrent ? theme.accentColor : .secondary.opacity(0.6))
-                                            .frame(width: 14)
-                                        Text(m)
-                                            .font(.caption.monospaced())
-                                            .foregroundStyle(isCurrent ? theme.accentColor : .primary)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                        Spacer(minLength: 4)
-                                    }
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 5)
-                                    .background(
-                                        isCurrent ? theme.accentFill : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    )
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                    .frame(maxHeight: 220)
-                }
+            if isSearchingGlobally {
+                globalSearchResultsView
+                    .frame(height: 316)
+            } else {
+                dualPaneContent
+                    .frame(height: 316)
             }
 
             Divider()
 
-            Button {
-                dismiss()
-                onOpenProvidersSheet()
-            } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Text(String(localized: "Manage AI Providers…", bundle: .module))
-                        .font(.system(size: 13))
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 4)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            footerBar
         }
-        .padding(12)
-        .frame(width: 344)
+        .frame(width: 536)
+        .tint(theme.accentColor)
+        .assistantHapticStrength(assistant.hapticStrength)
+        .onAppear {
+            inspectedProviderID = activeCustomProviderID ?? providerStore.enabledProviders.first?.id
+            Task { @MainActor in
+                searchFocused = true
+            }
+        }
+        .onChange(of: inspectedProviderID) { _, _ in
+            selectedVendorKey = nil
+            modelFilter = .all
+            refreshStatus = nil
+        }
     }
 
-    private func providerRow(
-        title: String,
-        subtitle: String?,
-        source: AIProviderIconSource,
-        selected: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                AIProviderBadgeView(source: source, badgeSize: .compact)
+    // MARK: - Top Search & Filter Bar
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .font(.system(size: 12.5, weight: selected ? .semibold : .medium))
-                        .foregroundStyle(selected ? theme.accentColor : .primary)
-                    if let subtitle, !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.caption2.monospaced())
+    private var topSearchBar: some View {
+        let currentVendors: [AIModelVendor] = inspectedProvider.map {
+            AIModelCatalog.vendorGroups(for: $0.mergedModels)
+        } ?? []
+        let showVendorMenu = currentVendors.filter { $0.brandKind != nil }.count >= 2
+
+        return HStack(spacing: 8) {
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                TextField(
+                    "",
+                    text: $modelSearch,
+                    prompt: Text(String(localized: "Search providers & models…", bundle: .module))
+                )
+                .textFieldStyle(.plain)
+                .font(.system(size: 12.5))
+                .focused($searchFocused)
+
+                if !modelSearch.isEmpty {
+                    Button {
+                        modelSearch = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 12))
                             .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+            if !isSearchingGlobally, inspectedProvider != nil {
+                Menu {
+                    Section(String(localized: "Filter", bundle: .module)) {
+                        ForEach(AIModelFilter.allCases) { filter in
+                            Button {
+                                modelFilter = filter
+                            } label: {
+                                Label(
+                                    filter.localizedTitle,
+                                    systemImage: modelFilter == filter ? "checkmark" : filter.systemImage
+                                )
+                            }
+                        }
+                    }
+
+                    if showVendorMenu {
+                        Section(String(localized: "All Vendors", bundle: .module)) {
+                            Button {
+                                selectedVendorKey = nil
+                            } label: {
+                                if selectedVendorKey == nil {
+                                    Label(String(localized: "All Vendors", bundle: .module), systemImage: "checkmark")
+                                } else {
+                                    Text(String(localized: "All Vendors", bundle: .module))
+                                }
+                            }
+                            ForEach(currentVendors) { vendor in
+                                Button {
+                                    selectedVendorKey = vendor.key
+                                } label: {
+                                    if selectedVendorKey == vendor.key {
+                                        Label(vendor.displayName, systemImage: "checkmark")
+                                    } else {
+                                        Text(vendor.displayName)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if hasActiveFilter {
+                        Divider()
+                        Button(String(localized: "Reset Filters", bundle: .module)) {
+                            modelFilter = .all
+                            selectedVendorKey = nil
+                        }
+                    }
+                } label: {
+                    Image(systemName: hasActiveFilter
+                        ? "line.3.horizontal.decrease.circle.fill"
+                        : "line.3.horizontal.decrease.circle")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(hasActiveFilter ? theme.accentColor : Color.secondary)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .tint(hasActiveFilter ? theme.accentColor : .secondary)
+                .fixedSize()
+                .help(String(localized: "Filter", bundle: .module))
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+    }
+
+    // MARK: - Dual Pane View
+
+    private var dualPaneContent: some View {
+        HStack(spacing: 0) {
+            leftProviderRail
+                .frame(width: 224)
+
+            Divider()
+
+            rightModelPane
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var leftProviderRail: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if appleReady || pccReady {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(String(localized: "On-Device", bundle: .module))
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                            .padding(.horizontal, 8)
+                            .padding(.bottom, 2)
+
+                        if appleReady {
+                            railProviderRow(
+                                id: "__apple_ondevice",
+                                title: String(localized: "Apple Intelligence", bundle: .module),
+                                source: .appleIntelligence,
+                                count: nil,
+                                isActive: effectiveSelection == .appleIntelligence,
+                                isInspecting: false
+                            ) {
+                                assistant.setActiveConversationProvider(.appleIntelligence)
+                                dismiss()
+                            }
+                        }
+                        if pccReady {
+                            railProviderRow(
+                                id: "__apple_pcc",
+                                title: String(localized: "Apple Intelligence (PCC)", bundle: .module),
+                                source: .appleIntelligence,
+                                count: nil,
+                                isActive: effectiveSelection == .applePrivateCloudCompute,
+                                isInspecting: false
+                            ) {
+                                assistant.setActiveConversationProvider(.applePrivateCloudCompute)
+                                dismiss()
+                            }
+                        }
                     }
                 }
 
-                Spacer(minLength: 4)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(String(localized: "Providers", bundle: .module))
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 2)
 
-                if selected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(theme.accentColor)
+                    if providerStore.enabledProviders.isEmpty {
+                        Text(String(localized: "No remote providers configured yet.", bundle: .module))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                    } else {
+                        ForEach(providerStore.enabledProviders) { provider in
+                            let isActive = effectiveSelection == .custom(providerId: provider.id)
+                            let isInspecting = inspectedProvider?.id == provider.id
+                            railProviderRow(
+                                id: provider.id,
+                                title: provider.name,
+                                source: .from(provider: provider),
+                                count: provider.mergedModels.count,
+                                isActive: isActive,
+                                isInspecting: isInspecting
+                            ) {
+                                inspectedProviderID = provider.id
+                            }
+                        }
+                    }
                 }
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 5)
+            .padding(8)
+        }
+        .background(Color.primary.opacity(0.02))
+    }
+
+    private func railProviderRow(
+        id: String,
+        title: String,
+        source: AIProviderIconSource,
+        count: Int?,
+        isActive: Bool,
+        isInspecting: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        let isHovered = hoveredProviderID == id
+        return Button(action: action) {
+            HStack(spacing: 8) {
+                AIProviderBadgeView(source: source, size: 20)
+
+                Text(title)
+                    .font(.system(size: 12.5, weight: isInspecting ? .semibold : .regular))
+                    .foregroundStyle(isInspecting ? theme.accentColor : .primary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                if let count {
+                    Text("\(count)")
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                }
+
+                if isActive {
+                    Circle()
+                        .fill(AssistantTheme.successColor)
+                        .frame(width: 6, height: 6)
+                        .help(String(localized: "Active", bundle: .module))
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
             .background(
-                selected ? theme.accentFill : Color.clear,
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                isInspecting
+                    ? theme.accentFill
+                    : (isHovered ? Color.primary.opacity(0.05) : Color.clear),
+                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredProviderID = hovering ? id : (hoveredProviderID == id ? nil : hoveredProviderID)
+        }
+    }
+
+    @ViewBuilder
+    private var rightModelPane: some View {
+        if let provider = inspectedProvider {
+            let vendorGroups = AIModelCatalog.vendorGroups(for: provider.mergedModels)
+            let showsBrandIcons = vendorGroups.filter { $0.brandKind != nil }.count >= 2
+            let partitioned = AIModelCatalog.partitioned(
+                models: provider.mergedModels,
+                pinnedModels: provider.pinnedModels,
+                recommendedModels: provider.kind.recommendedModels,
+                providerKind: provider.kind,
+                vendorKey: selectedVendorKey,
+                filter: modelFilter
+            )
+            let activeModel = effectiveSelection == .custom(providerId: provider.id)
+                ? assistant.activeModelLabel(for: conversationID)
+                : provider.model
+
+            VStack(alignment: .leading, spacing: 0) {
+                // Quiet single-line header
+                HStack(spacing: 6) {
+                    Text(provider.name)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .lineLimit(1)
+
+                    if hasActiveFilter {
+                        Button {
+                            modelFilter = .all
+                            selectedVendorKey = nil
+                        } label: {
+                            HStack(spacing: 3) {
+                                Text(activeFilterSummary(vendors: vendorGroups))
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 8.5, weight: .bold))
+                            }
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(theme.accentColor)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(theme.accentFill, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    if let refreshStatus {
+                        Text(refreshStatus)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Button {
+                        Task { await refreshModels(for: provider) }
+                    } label: {
+                        if isRefreshing {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 22, height: 22)
+                                .contentShape(Rectangle())
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isRefreshing)
+                    .help(String(localized: "Refresh Models", bundle: .module))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+
+                Divider()
+
+                if partitioned.isEmpty {
+                    VStack(spacing: 6) {
+                        Text(String(localized: "No matching models", bundle: .module))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                        if hasActiveFilter {
+                            Button(String(localized: "Reset Filters", bundle: .module)) {
+                                modelFilter = .all
+                                selectedVendorKey = nil
+                            }
+                            .buttonStyle(.link)
+                            .font(.caption)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 1) {
+                            if !partitioned.pinned.isEmpty {
+                                sectionCaption(String(localized: "Pinned", bundle: .module))
+                                ForEach(partitioned.pinned) { info in
+                                    popoverModelButton(
+                                        info: info,
+                                        provider: provider,
+                                        showsVendorAvatar: showsBrandIcons,
+                                        isCurrent: effectiveSelection == .custom(providerId: provider.id) && activeModel == info.id
+                                    )
+                                }
+                            }
+
+                            if !partitioned.others.isEmpty {
+                                if !partitioned.pinned.isEmpty {
+                                    sectionCaption(String(localized: "All Models", bundle: .module))
+                                        .padding(.top, 6)
+                                }
+                                ForEach(partitioned.others) { info in
+                                    popoverModelButton(
+                                        info: info,
+                                        provider: provider,
+                                        showsVendorAvatar: showsBrandIcons,
+                                        isCurrent: effectiveSelection == .custom(providerId: provider.id) && activeModel == info.id
+                                    )
+                                }
+                            }
+                        }
+                        .padding(6)
+                    }
+                }
+            }
+        } else {
+            VStack(spacing: 10) {
+                Text(String(localized: "No remote providers configured yet.", bundle: .module))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Button(String(localized: "Add Provider", bundle: .module)) {
+                    dismiss()
+                    onOpenProvidersSheet()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func activeFilterSummary(vendors: [AIModelVendor]) -> String {
+        var parts: [String] = []
+        if modelFilter != .all {
+            parts.append(modelFilter.localizedTitle)
+        }
+        if let key = selectedVendorKey,
+           let vendor = vendors.first(where: { $0.key == key })
+        {
+            parts.append(vendor.displayName)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    // MARK: - Cross-Provider Search Results
+
+    private var globalSearchResultsView: some View {
+        let groupedResults: [(provider: AIProviderConfig, models: [AIModelDisplayInfo])] = providerStore.enabledProviders.compactMap { provider in
+            let partitioned = AIModelCatalog.partitioned(
+                models: provider.mergedModels,
+                pinnedModels: provider.pinnedModels,
+                recommendedModels: provider.kind.recommendedModels,
+                providerKind: provider.kind,
+                providerName: provider.name,
+                query: trimmedSearch
+            )
+            let items = partitioned.all
+            return items.isEmpty ? nil : (provider, items)
+        }
+
+        let targetCustomProvider = inspectedProvider ?? providerStore.enabledProviders.first
+        let exactMatchExists = groupedResults.contains { group in
+            group.models.contains { $0.id.caseInsensitiveCompare(trimmedSearch) == .orderedSame }
+        }
+
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 4) {
+                if let target = targetCustomProvider, !exactMatchExists {
+                    Button {
+                        assistant.setActiveConversationModel(trimmedSearch, for: target.id)
+                        dismiss()
+                    } label: {
+                        Label(
+                            String(localized: "Use custom model \"\(trimmedSearch)\" on \(target.name)", bundle: .module),
+                            systemImage: "plus.circle"
+                        )
+                        .font(.system(size: 12))
+                        .foregroundStyle(theme.accentColor)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(theme.accentFill, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if groupedResults.isEmpty {
+                    ContentUnavailableView.search(text: trimmedSearch)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
+                } else {
+                    ForEach(groupedResults, id: \.provider.id) { group in
+                        let showsBrandIcons = AIModelCatalog.vendorGroups(for: group.provider.mergedModels)
+                            .filter { $0.brandKind != nil }.count >= 2
+                        HStack(spacing: 6) {
+                            AIProviderInlineIcon(config: group.provider, size: 12)
+                            Text(group.provider.name)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.top, 6)
+                        .padding(.bottom, 2)
+
+                        let activeModel = effectiveSelection == .custom(providerId: group.provider.id)
+                            ? assistant.activeModelLabel(for: conversationID)
+                            : group.provider.model
+                        ForEach(group.models) { info in
+                            popoverModelButton(
+                                info: info,
+                                provider: group.provider,
+                                showsVendorAvatar: showsBrandIcons,
+                                isCurrent: effectiveSelection == .custom(providerId: group.provider.id) && activeModel == info.id
+                            )
+                        }
+                    }
+                }
+            }
+            .padding(8)
+        }
+    }
+
+    // MARK: - Footer
+
+    private var footerBar: some View {
+        HStack(spacing: 8) {
+            footerLeadingStatus
+            Spacer(minLength: 8)
+            Button {
+                dismiss()
+                onOpenProvidersSheet()
+            } label: {
+                HStack(spacing: 4) {
+                    Text(String(localized: "Manage AI Providers…", bundle: .module))
+                        .font(.system(size: 12, weight: .medium))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9.5, weight: .semibold))
+                }
+                .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+
+    @ViewBuilder
+    private var footerLeadingStatus: some View {
+        switch effectiveSelection {
+        case .appleIntelligence:
+            Text(String(localized: "Apple Intelligence · On-Device", bundle: .module))
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+        case .applePrivateCloudCompute:
+            Text(String(localized: "Apple Intelligence · PCC", bundle: .module))
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+        case .custom:
+            HStack(spacing: 6) {
+                AIModelCapabilityGlyphs(capabilities: activeCapabilities)
+                let summary = AIModelCapabilityGlyphs.summaryText(for: activeCapabilities)
+                if !summary.isEmpty {
+                    Text(summary)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+            }
+        }
+    }
+
+    private func sectionCaption(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(.tertiary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+    }
+
+    private func popoverModelButton(
+        info: AIModelDisplayInfo,
+        provider: AIProviderConfig,
+        showsVendorAvatar: Bool,
+        isCurrent: Bool
+    ) -> some View {
+        let rowKey = "\(provider.id)::\(info.id)"
+        let isHovered = hoveredModelKey == rowKey
+        return Button {
+            AssistantHaptics.play(.selection, strength: assistant.hapticStrength)
+            assistant.setActiveConversationModel(info.id, for: provider.id)
+            dismiss()
+        } label: {
+            AIModelRowContent(
+                info: info,
+                showsVendorAvatar: showsVendorAvatar,
+                isSelected: isCurrent,
+                isHovered: isHovered
+            ) {
+                AssistantHaptics.play(.lightTap, strength: assistant.hapticStrength)
+                providerStore.togglePinnedModel(info.id, for: provider.id)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 5)
+            .background(
+                isCurrent
+                    ? theme.accentFill
+                    : (isHovered ? Color.primary.opacity(0.055) : Color.clear),
+                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+            )
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredModelKey = hovering ? rowKey : (hoveredModelKey == rowKey ? nil : hoveredModelKey)
+        }
+    }
+
+    private func refreshModels(for provider: AIProviderConfig) async {
+        isRefreshing = true
+        defer { isRefreshing = false }
+        do {
+            let fetched = try await providerStore.fetchModels(for: provider)
+            refreshStatus = fetched.isEmpty
+                ? String(localized: "Provider returned no models", bundle: .module)
+                : String(localized: "Fetched \(fetched.count) models", bundle: .module)
+        } catch {
+            refreshStatus = error.localizedDescription
+        }
     }
 }
 
@@ -354,6 +771,14 @@ public struct AssistantMacContextUsagePopover: View {
                     Text(String(localized: "Estimated \(Self.formatCompactTokens(usage.usedTokens)) tokens of \(Self.formatCompactTokens(usage.budget)) budget", bundle: .module))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
+                    if let lastUsage = session.lastTokenUsage {
+                        let summary = lastUsage.compactSummaryText
+                        if !summary.isEmpty {
+                            Text(String(localized: "Last turn: \(summary)", bundle: .module))
+                                .font(.system(size: 10.5).monospacedDigit())
+                                .foregroundStyle(lastUsage.cachedTokens > 0 ? theme.accentColor : .secondary)
+                        }
+                    }
                 }
             }
 
@@ -417,6 +842,7 @@ public struct AssistantMacContextUsagePopover: View {
         }
         .padding(14)
         .frame(width: 340)
+        .tint(theme.accentColor)
         .onAppear {
             assistant.scheduleContextUsageRefresh(for: conversationID)
         }
@@ -434,6 +860,7 @@ public struct AssistantMacModelPresetsPopover: View {
     public let onSelect: () -> Void
 
     @State private var search = ""
+    @State private var hoveredModelID: String?
 
     public init(
         models: [String],
@@ -447,70 +874,81 @@ public struct AssistantMacModelPresetsPopover: View {
         self.onSelect = onSelect
     }
 
-    private var filtered: [String] {
-        let q = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return models }
-        return models.filter { $0.lowercased().contains(q) }
+    private var partitioned: AIModelCatalog.PartitionedModels {
+        AIModelCatalog.partitioned(
+            models: models,
+            pinnedModels: [],
+            recommendedModels: Array(recommended),
+            providerKind: nil,
+            query: search
+        )
     }
 
     public var body: some View {
+        let items = partitioned.all
+        let showsBrandIcons = AIModelCatalog.vendorGroups(for: models).filter { $0.brandKind != nil }.count >= 2
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(String(localized: "Select Model", bundle: .module))
                     .font(.system(size: 13, weight: .semibold))
                 Spacer()
-                Text("\(filtered.count)")
+                Text("\(items.count)")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.tertiary)
             }
 
-            TextField(String(localized: "Filter models…", bundle: .module), text: $search)
-                .textFieldStyle(.roundedBorder)
-                .controlSize(.small)
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextField(
+                    "",
+                    text: $search,
+                    prompt: Text(String(localized: "Filter models…", bundle: .module))
+                )
+                .textFieldStyle(.plain)
+                .font(.system(size: 12))
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
 
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(filtered, id: \.self) { m in
-                        let isCurrent = selectedModel == m
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    ForEach(items) { info in
+                        let isCurrent = selectedModel == info.id
+                        let isHovered = hoveredModelID == info.id
                         Button {
-                            selectedModel = m
+                            selectedModel = info.id
                             onSelect()
                         } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: isCurrent ? "checkmark" : "cpu")
-                                    .font(.system(size: 10.5, weight: .medium))
-                                    .foregroundStyle(isCurrent ? theme.accentColor : .secondary)
-                                    .frame(width: 14)
-                                Text(m)
-                                    .font(.caption.monospaced())
-                                    .foregroundStyle(isCurrent ? theme.accentColor : .primary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                Spacer(minLength: 4)
-                                if recommended.contains(m) {
-                                    Text(String(localized: "Recommended", bundle: .module))
-                                        .font(.caption2.weight(.medium))
-                                        .foregroundStyle(theme.accentColor)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .background(theme.accentFill, in: Capsule())
-                                }
-                            }
+                            AIModelRowContent(
+                                info: info,
+                                showsVendorAvatar: showsBrandIcons,
+                                isSelected: isCurrent,
+                                isHovered: isHovered
+                            )
                             .padding(.horizontal, 6)
-                            .padding(.vertical, 4)
+                            .padding(.vertical, 5)
                             .background(
-                                isCurrent ? theme.accentFill : Color.clear,
+                                isCurrent
+                                    ? theme.accentFill
+                                    : (isHovered ? Color.primary.opacity(0.055) : Color.clear),
                                 in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                             )
-                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .onHover { hovering in
+                            hoveredModelID = hovering ? info.id : (hoveredModelID == info.id ? nil : hoveredModelID)
+                        }
                     }
                 }
             }
             .frame(maxHeight: 280)
         }
         .padding(12)
-        .frame(width: 320)
+        .frame(width: 330)
+        .tint(theme.accentColor)
     }
 }
 #endif

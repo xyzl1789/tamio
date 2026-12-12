@@ -24,8 +24,8 @@
         "repositoryURL": "https://github.com/Lakr233/Litext",
         "state": {
           "branch": null,
-          "revision": "0c789d2c8eda7f8574175b8e75a39088295579aa",
-          "version": "3.7.0"
+          "revision": "a1702d0ac4ec802f60737f81167b6601b496c526",
+          "version": "3.8.1"
         }
       },
       {
@@ -42,8 +42,8 @@
         "repositoryURL": "https://github.com/Lakr233/MarkdownView.git",
         "state": {
           "branch": null,
-          "revision": "0232beaa7f4987cfea246b2cdb5b02720abb7f54",
-          "version": "4.8.6"
+          "revision": "028d78bc11d66051d371b89d6c3e6774df3319e9",
+          "version": "4.9.1"
         }
       },
       {
@@ -78,8 +78,8 @@
         "repositoryURL": "https://github.com/apple/swift-collections",
         "state": {
           "branch": null,
-          "revision": "88754449ab766a739610b660e117762115fabc9c",
-          "version": "1.7.6"
+          "revision": "1fafba0208bc3daf47ecd707fc41d2f40c4337e7",
+          "version": "1.7.7"
         }
       },
       {
@@ -87,8 +87,8 @@
         "repositoryURL": "https://github.com/mgriebling/SwiftMath",
         "state": {
           "branch": null,
-          "revision": "fa8244ed032f4a1ade4cb0571bf87d2f1a9fd2d7",
-          "version": "1.7.3"
+          "revision": "cd11ac420d1f064cea4b76378c82a9733d830da0",
+          "version": "1.8.0"
         }
       },
       {

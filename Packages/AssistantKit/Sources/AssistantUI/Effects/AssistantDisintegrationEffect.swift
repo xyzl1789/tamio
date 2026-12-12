@@ -136,11 +136,7 @@ public final class AssistantDisintegrationController {
             return
         }
 
-        #if os(iOS)
-        let haptic = UIImpactFeedbackGenerator(style: .soft)
-        haptic.prepare()
-        haptic.impactOccurred(intensity: 0.85)
-        #endif
+        AssistantHaptics.play(.disintegrate)
 
         var launchedCount = 0
         for (idx, id) in uniqueIDs.enumerated() {

@@ -190,7 +190,9 @@ struct MacTerminalAIPanel: View {
     @State private var inputText = ""
     @State private var pendingAttachments: [AssistantAttachment] = []
     @State private var autoAttachScreenContext = true
+    @State private var showTemplatesSheet = false
     @State private var toastMessage: String?
+    @Namespace private var zoomNamespace
 
     private var session: ConversationSession { assistant.activeSession }
 
@@ -229,6 +231,7 @@ struct MacTerminalAIPanel: View {
                         assistant: assistant,
                         session: session,
                         compact: isCompactLayout,
+                        zoomNamespace: zoomNamespace,
                         maxReadingWidth: presentation == .floating ? 820 : (isExpanded ? 760 : nil),
                         horizontalPadding: isCompactLayout ? 12 : 18,
                         bottomPadding: isCompactLayout ? 12 : 16,
@@ -271,6 +274,7 @@ struct MacTerminalAIPanel: View {
                             }
                         }
                     },
+                    zoomNamespace: zoomNamespace,
                     onSend: { text, attachments in
                         sendPrompt(text, explicitAttachments: attachments)
                     }
@@ -308,6 +312,13 @@ struct MacTerminalAIPanel: View {
                 assistant.targetScope = .hosts([context.machine.id])
             }
         }
+        .sheet(isPresented: $showTemplatesSheet) {
+            AssistantChatTemplatesSheet(assistant: assistant) { template in
+                createConversationFromTemplate(template)
+            }
+            .tamioAssistantTheme()
+        }
+        .tamioAssistantTheme()
     }
 
     // MARK: - Header & Controls
@@ -393,12 +404,45 @@ struct MacTerminalAIPanel: View {
                 AppRouter.shared.route = .assistant
             }
 
-            headerIconButton("square.and.pencil", help: String(localized: "New Conversation")) {
-                let scope: AssistantTargetScope = (context.remoteType == .machine && context.machine.isNotPlaceholder())
-                    ? .hosts([context.machine.id])
-                    : .all
-                assistant.createNewConversation(targetScope: scope)
+            Menu {
+                Button {
+                    createScopedNewConversation()
+                } label: {
+                    Label("New Conversation", systemImage: "square.and.pencil")
+                }
+                if !assistant.templateStore.templates.isEmpty {
+                    Divider()
+                    Section("Templates") {
+                        ForEach(assistant.templateStore.templates) { template in
+                            Button {
+                                createConversationFromTemplate(template)
+                            } label: {
+                                Text("\(template.icon) \(template.name)")
+                            }
+                        }
+                    }
+                }
+                Divider()
+                Button {
+                    showTemplatesSheet = true
+                } label: {
+                    Label("Manage Templates…", systemImage: "slider.horizontal.3")
+                }
+            } label: {
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Color.secondary)
+                    .frame(width: 24, height: 22)
+                    .background(
+                        Color.primary.opacity(0.05),
+                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    )
+            } primaryAction: {
+                createScopedNewConversation()
             }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help(String(localized: "New Conversation"))
 
             if presentation == .docked {
                 Button(action: close) {
@@ -596,6 +640,20 @@ struct MacTerminalAIPanel: View {
         }
         TamioStore.shared.snippetGroup.insert(snippet)
         flashToast(String(localized: "Saved to Snippets"))
+    }
+
+    private func createScopedNewConversation() {
+        let scope: AssistantTargetScope = (context.remoteType == .machine && context.machine.isNotPlaceholder())
+            ? .hosts([context.machine.id])
+            : .all
+        assistant.createNewConversation(targetScope: scope)
+    }
+
+    private func createConversationFromTemplate(_ template: AssistantChatTemplate) {
+        let conv = assistant.createConversation(from: template)
+        if context.remoteType == .machine, context.machine.isNotPlaceholder() {
+            assistant.setTargetScope(.hosts([context.machine.id]), for: conv.id)
+        }
     }
 
     private func flashToast(_ message: String) {

@@ -28,6 +28,7 @@ public struct ActivitySummaryRow: View, Equatable {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.assistantTheme) private var theme
+    @Environment(\.assistantHapticStrength) private var hapticStrength
     @State private var isExpandedLocally = false
     @State private var isHeaderHovered = false
 
@@ -122,6 +123,7 @@ public struct ActivitySummaryRow: View, Equatable {
     private var headerBar: some View {
         HStack(spacing: 6) {
             Button {
+                AssistantHaptics.play(.selection, strength: hapticStrength)
                 if summary.steps.isEmpty || summary.showsSteps {
                     onInspectTrace()
                 } else {
@@ -323,6 +325,7 @@ public struct AssistantOperationCardView: View, Equatable {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.assistantTheme) private var theme
+    @Environment(\.assistantHapticStrength) private var hapticStrength
     @State private var showOutput = false
     @State private var isHovered = false
     @State private var copied = false
@@ -395,6 +398,7 @@ public struct AssistantOperationCardView: View, Equatable {
                     HStack(spacing: 3) {
                         miniActionButton(copied ? "checkmark" : "doc.on.doc", help: String(localized: "Copy", bundle: .module)) {
                             AssistantPasteboard.copy(cmd)
+                            AssistantHaptics.play(.success, strength: hapticStrength)
                             withAnimation(.snappy(duration: 0.18)) { copied = true }
                             Task { @MainActor in
                                 try? await Task.sleep(for: .seconds(1.4))
@@ -419,6 +423,7 @@ public struct AssistantOperationCardView: View, Equatable {
                     HStack(spacing: 4) {
                         miniActionButton(copied ? "checkmark" : "doc.on.doc", help: String(localized: "Copy", bundle: .module)) {
                             AssistantPasteboard.copy(cmd)
+                            AssistantHaptics.play(.success, strength: hapticStrength)
                             withAnimation(.snappy(duration: 0.18)) { copied = true }
                             Task { @MainActor in
                                 try? await Task.sleep(for: .seconds(1.4))
@@ -495,6 +500,7 @@ public struct AssistantOperationCardView: View, Equatable {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
                         Button {
+                            AssistantHaptics.play(.selection, strength: hapticStrength)
                             withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85)) {
                                 showOutput.toggle()
                             }

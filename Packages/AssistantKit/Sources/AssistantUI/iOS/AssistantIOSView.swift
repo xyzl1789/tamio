@@ -118,11 +118,16 @@ public struct AssistantIOSView<
     @State private var disintegration = AssistantDisintegrationController()
     @State private var showHistorySheet = false
     @State private var showModelPicker = false
+    @State private var modelPickerZoomSourceID: String?
+    @State private var pendingOpenProvidersAfterModelPicker = false
     @State private var showProvidersSheet = false
     @State private var showSkillsSheet = false
+    @State private var showTemplatesSheet = false
+    @State private var showExportImageSheet = false
     @State private var showRenameSheet = false
     @State private var toastMessage: String?
-    @FocusState private var composerFocused: Bool
+    @State private var isComposerFocused = false
+    @State private var focusRequestToken = 0
     @Namespace private var zoomNamespace
 
     public init(
@@ -227,17 +232,22 @@ public struct AssistantIOSView<
                     providerSwitcherMenu
                 }
 
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button {
-                        showSkillsSheet = true
-                    } label: {
-                        Image(systemName: assistant.pinnedSkillIDs.isEmpty ? "wand.and.stars" : "wand.and.stars.inverse")
-                            .foregroundStyle(assistant.pinnedSkillIDs.isEmpty ? Color.primary : theme.accentColor)
-                    }
-                    .accessibilityLabel(String(localized: "Skills", bundle: .module))
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            showSkillsSheet = true
+                        } label: {
+                            Label(
+                                assistant.pinnedSkillIDs.isEmpty
+                                    ? String(localized: "Skills", bundle: .module)
+                                    : String(localized: "Skills (\(assistant.pinnedSkillIDs.count))", bundle: .module),
+                                systemImage: assistant.pinnedSkillIDs.isEmpty ? "wand.and.stars" : "wand.and.stars.inverse"
+                            )
+                        }
 
-                    if hasContent {
-                        Menu {
+                        if hasContent {
+                            Divider()
+
                             Button {
                                 showRenameSheet = true
                             } label: {
@@ -302,6 +312,12 @@ public struct AssistantIOSView<
                                 Label(String(localized: "Copy as Image", bundle: .module), systemImage: "photo")
                             }
 
+                            Button {
+                                showExportImageSheet = true
+                            } label: {
+                                Label(String(localized: "Export Image…", bundle: .module), systemImage: "photo.badge.arrow.down")
+                            }
+
                             Divider()
 
                             Button(role: .destructive) {
@@ -316,26 +332,38 @@ public struct AssistantIOSView<
                             } label: {
                                 Label(String(localized: "Delete Conversation", bundle: .module), systemImage: "trash")
                             }
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                        }
-                        .accessibilityLabel(String(localized: "Conversation Actions", bundle: .module))
-                    }
+                        } else {
+                            Divider()
 
-                    if assistant.templateStore.templates.isEmpty {
+                            Button {
+                                showTemplatesSheet = true
+                            } label: {
+                                Label(String(localized: "Manage Templates…", bundle: .module), systemImage: "slider.horizontal.3")
+                            }
+
+                            Button {
+                                showProvidersSheet = true
+                            } label: {
+                                Label(String(localized: "Manage AI Providers…", bundle: .module), systemImage: "cpu")
+                            }
+                        }
+                    } label: {
+                        Label(
+                            String(localized: "Conversation Actions", bundle: .module),
+                            systemImage: "ellipsis.circle"
+                        )
+                    }
+                    .accessibilityLabel(String(localized: "Conversation Actions", bundle: .module))
+                }
+
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
                         Button {
                             assistant.createNewConversation()
                         } label: {
-                            Image(systemName: "square.and.pencil")
+                            Label(String(localized: "New Conversation", bundle: .module), systemImage: "square.and.pencil")
                         }
-                        .accessibilityLabel(String(localized: "New Conversation", bundle: .module))
-                    } else {
-                        Menu {
-                            Button {
-                                assistant.createNewConversation()
-                            } label: {
-                                Label(String(localized: "New Conversation", bundle: .module), systemImage: "square.and.pencil")
-                            }
+                        if !assistant.templateStore.templates.isEmpty {
                             Divider()
                             Section(String(localized: "Templates", bundle: .module)) {
                                 ForEach(assistant.templateStore.templates) { template in
@@ -346,13 +374,22 @@ public struct AssistantIOSView<
                                     }
                                 }
                             }
-                        } label: {
-                            Image(systemName: "square.and.pencil")
-                        } primaryAction: {
-                            assistant.createNewConversation()
                         }
-                        .accessibilityLabel(String(localized: "New Conversation", bundle: .module))
+                        Divider()
+                        Button {
+                            showTemplatesSheet = true
+                        } label: {
+                            Label(String(localized: "Manage Templates…", bundle: .module), systemImage: "slider.horizontal.3")
+                        }
+                    } label: {
+                        Label(
+                            String(localized: "New Conversation", bundle: .module),
+                            systemImage: "square.and.pencil"
+                        )
+                    } primaryAction: {
+                        assistant.createNewConversation()
                     }
+                    .accessibilityLabel(String(localized: "New Conversation", bundle: .module))
                 }
             }
             .onAppear {
@@ -364,20 +401,15 @@ public struct AssistantIOSView<
                 assistant.draftText = inputText
                 assistant.draftAttachments = attachments
                 assistant.isComposerActive = false
-                composerFocused = false
+                isComposerFocused = false
             }
             .onChange(of: assistant.isComposerActive) { _, active in
-                if active, !composerFocused {
+                if active {
                     inputText = assistant.draftText
-                    Task { @MainActor in
-                        await Task.yield()
-                        composerFocused = true
+                    attachments = assistant.draftAttachments
+                    if !isComposerFocused {
+                        focusRequestToken &+= 1
                     }
-                }
-            }
-            .onChange(of: composerFocused) { _, focused in
-                if !focused, assistant.isComposerActive {
-                    assistant.isComposerActive = false
                 }
             }
             .onChange(of: assistant.activeConversationID) { _, _ in
@@ -397,14 +429,29 @@ public struct AssistantIOSView<
             .sheet(isPresented: $showHistorySheet) {
                 AssistantIOSHistoryView(assistant: assistant)
             }
-            .sheet(isPresented: $showModelPicker) {
+            .sheet(
+                isPresented: $showModelPicker,
+                onDismiss: {
+                    modelPickerZoomSourceID = nil
+                    if pendingOpenProvidersAfterModelPicker {
+                        pendingOpenProvidersAfterModelPicker = false
+                        showProvidersSheet = true
+                    }
+                }
+            ) {
                 AssistantIOSModelPickerSheet(
                     assistant: assistant,
                     conversationID: activeConversation.id,
                     onManageProviders: {
+                        pendingOpenProvidersAfterModelPicker = true
                         showModelPicker = false
-                        showProvidersSheet = true
                     }
+                )
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .assistantZoomTransitionDestination(
+                    id: modelPickerZoomSourceID ?? "welcome-model-pill",
+                    in: modelPickerZoomSourceID != nil ? zoomNamespace : nil
                 )
             }
             .sheet(isPresented: $showProvidersSheet) {
@@ -420,7 +467,20 @@ public struct AssistantIOSView<
             .sheet(isPresented: $showRenameSheet) {
                 AssistantIOSRenameSheet(assistant: assistant, conversation: activeConversation)
             }
+            .sheet(isPresented: $showTemplatesSheet) {
+                AssistantChatTemplatesSheet(assistant: assistant) { template in
+                    _ = assistant.createConversation(from: template)
+                }
+            }
+            .sheet(isPresented: $showExportImageSheet) {
+                AssistantConversationExportSheet(
+                    title: activeConversation.title,
+                    subtitle: assistant.activeModelLabel(for: activeConversation.id),
+                    messages: assistant.session(for: activeConversation.id).messages
+                )
+            }
         }
+        .assistantHapticStrength(assistant.hapticStrength)
     }
 
     // MARK: - Provider Switcher Menu
@@ -430,6 +490,7 @@ public struct AssistantIOSView<
             if let active = activeCustomProvider {
                 Section(active.name) {
                     Button {
+                        modelPickerZoomSourceID = nil
                         showModelPicker = true
                     } label: {
                         Label(
@@ -438,10 +499,21 @@ public struct AssistantIOSView<
                         )
                     }
                 }
+            } else if !providerStore.enabledProviders.isEmpty {
+                Button {
+                    modelPickerZoomSourceID = nil
+                    showModelPicker = true
+                } label: {
+                    Label(
+                        String(localized: "Switch Model", bundle: .module),
+                        systemImage: "cpu"
+                    )
+                }
             }
 
             if providerStore.isAppleIntelligenceReady {
                 Button {
+                    AssistantHaptics.play(.selection, strength: assistant.hapticStrength)
                     assistant.setActiveConversationProvider(.appleIntelligence)
                 } label: {
                     Label(
@@ -453,6 +525,7 @@ public struct AssistantIOSView<
 
             if providerStore.isPrivateCloudComputeReady {
                 Button {
+                    AssistantHaptics.play(.selection, strength: assistant.hapticStrength)
                     assistant.setActiveConversationProvider(.applePrivateCloudCompute)
                 } label: {
                     Label(
@@ -467,6 +540,7 @@ public struct AssistantIOSView<
                     ForEach(providerStore.enabledProviders) { provider in
                         let selected = effectiveSelection == .custom(providerId: provider.id)
                         Button {
+                            AssistantHaptics.play(.selection, strength: assistant.hapticStrength)
                             assistant.setActiveConversationProvider(
                                 .custom(providerId: provider.id),
                                 modelOverride: provider.model
@@ -495,6 +569,8 @@ public struct AssistantIOSView<
                 Text(assistant.activeProviderLabel)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: sizeClass == .compact ? 128 : 220, alignment: .leading)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(.secondary)
@@ -508,6 +584,7 @@ public struct AssistantIOSView<
         let session = activeSession
         let showExpandedComposer = !usesTabBarAccessoryComposer
             || assistant.isComposerActive
+            || !attachments.isEmpty
             || session.approvalGate.hasPendingRequest
 
         return VStack(spacing: 0) {
@@ -534,7 +611,7 @@ public struct AssistantIOSView<
                         assistant.draftText = text
                         attachments = restored
                         assistant.isComposerActive = true
-                        composerFocused = true
+                        focusRequestToken &+= 1
                     }
                 )
                 .assistantDisintegrationTarget(id: activeConversation.id, controller: disintegration)
@@ -555,7 +632,7 @@ public struct AssistantIOSView<
 
                     if !usesTabBarAccessoryComposer,
                        !skillStore.enabledSkills.isEmpty,
-                       !composerFocused,
+                       !isComposerFocused,
                        !session.approvalGate.hasPendingRequest
                     {
                         pinnedSkillsStrip
@@ -568,18 +645,35 @@ public struct AssistantIOSView<
                         text: $inputText,
                         attachments: $attachments,
                         compact: false,
-                        focusBinding: $composerFocused,
+                        autoFocusOnAppear: usesTabBarAccessoryComposer && assistant.isComposerActive,
+                        focusRequestToken: focusRequestToken,
                         zoomNamespace: zoomNamespace,
                         onOpenSkills: { showSkillsSheet = true },
                         onTapContext: nil,
                         onDismissKeyboard: {
-                            assistant.isComposerActive = false
+                            isComposerFocused = false
+                            if attachments.isEmpty {
+                                assistant.isComposerActive = false
+                            }
+                        },
+                        onFocusChanged: { focused in
+                            isComposerFocused = focused
+                            let hasModalSheet = showHistorySheet
+                                || showModelPicker
+                                || showProvidersSheet
+                                || showSkillsSheet
+                                || showTemplatesSheet
+                                || showExportImageSheet
+                                || showRenameSheet
+                            if !focused, assistant.isComposerActive, attachments.isEmpty, !hasModalSheet {
+                                assistant.isComposerActive = false
+                            }
                         },
                         onSend: { text, attached in
                             assistant.draftText = ""
                             assistant.draftAttachments = []
                             assistant.flushDraft()
-                            composerFocused = false
+                            isComposerFocused = false
                             assistant.isComposerActive = false
                             session.send(text, attachments: attached)
                         },
@@ -590,7 +684,7 @@ public struct AssistantIOSView<
                     .padding(.top, 4)
                     .padding(.bottom, 10)
                 }
-                .animation(.snappy(duration: 0.2), value: composerFocused)
+                .animation(.snappy(duration: 0.2), value: isComposerFocused)
                 .frame(maxWidth: sizeClass == .regular ? 780 : .infinity)
                 .frame(maxWidth: .infinity)
             }
@@ -601,8 +695,8 @@ public struct AssistantIOSView<
 
     private var emptyChatState: some View {
         ScrollView {
-            VStack(spacing: 22) {
-                VStack(spacing: 10) {
+            VStack(spacing: 14) {
+                VStack(spacing: 7) {
                     AIProviderBadgeView(source: activeIconSource, badgeSize: .large)
                         .assistantPop()
 
@@ -614,6 +708,7 @@ public struct AssistantIOSView<
 
                     if let active = activeCustomProvider {
                         Button {
+                            modelPickerZoomSourceID = "welcome-model-pill"
                             showModelPicker = true
                         } label: {
                             HStack(spacing: 5) {
@@ -628,6 +723,29 @@ public struct AssistantIOSView<
                             .background(theme.accentFill, in: Capsule())
                         }
                         .buttonStyle(.plain)
+                        .assistantZoomTransitionSource(id: "welcome-model-pill", in: zoomNamespace)
+                    } else if !providerStore.enabledProviders.isEmpty {
+                        Button {
+                            modelPickerZoomSourceID = "welcome-model-pill"
+                            showModelPicker = true
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(
+                                    effectiveSelection == .applePrivateCloudCompute
+                                        ? String(localized: "Apple Intelligence · PCC", bundle: .module)
+                                        : String(localized: "Apple Intelligence · On-Device", bundle: .module)
+                                )
+                                .font(.caption.weight(.medium))
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.system(size: 9, weight: .bold))
+                            }
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color.primary.opacity(0.06), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .assistantZoomTransitionSource(id: "welcome-model-pill", in: zoomNamespace)
                     } else {
                         Text(
                             effectiveSelection == .applePrivateCloudCompute
@@ -641,7 +759,7 @@ public struct AssistantIOSView<
                         .background(Color.primary.opacity(0.06), in: Capsule())
                     }
                 }
-                .padding(.top, 18)
+                .padding(.top, 6)
 
                 let prompts = assistant.configuration.defaultWelcomePrompts
                 if !prompts.isEmpty {
@@ -655,16 +773,17 @@ public struct AssistantIOSView<
                         ForEach(Array(prompts.enumerated()), id: \.element.id) { index, sample in
                             let tint = Self.cardTints[index % Self.cardTints.count]
                             Button {
+                                AssistantHaptics.play(.lightTap, strength: assistant.hapticStrength)
                                 activeSession.send(sample.prompt)
                             } label: {
-                                VStack(alignment: .leading, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 7) {
                                     HStack {
                                         Image(systemName: sample.systemImage)
                                             .font(.system(size: 16, weight: .semibold))
                                             .symbolRenderingMode(.hierarchical)
                                             .foregroundStyle(tint)
-                                            .frame(width: 32, height: 32)
-                                            .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                            .frame(width: 30, height: 30)
+                                            .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                                         Spacer()
                                         Image(systemName: "arrow.up.right")
                                             .font(.caption2.weight(.bold))
@@ -684,7 +803,7 @@ public struct AssistantIOSView<
                                             .fixedSize(horizontal: false, vertical: true)
                                     }
                                 }
-                                .padding(14)
+                                .padding(12)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                                 .background(
                                     Color(uiColor: .secondarySystemGroupedBackground),
@@ -942,6 +1061,7 @@ private struct AssistantTabBarAccessoryModifier: ViewModifier {
                 isEnabled: isEnabled
                     && assistant.isReadyToChat
                     && !assistant.isComposerActive
+                    && assistant.draftAttachments.isEmpty
                     && !assistant.activeSession.approvalGate.hasPendingRequest
             ) {
                 AssistantTabBottomAccessoryContent(
@@ -1068,7 +1188,9 @@ public struct AssistantIOSCopilotSheet: View {
     @State private var inputText = ""
     @State private var pendingAttachments: [AssistantAttachment] = []
     @State private var autoAttachContext = true
+    @State private var showTemplatesSheet = false
     @State private var toastMessage: String?
+    @Namespace private var zoomNamespace
 
     public init(
         assistant: AssistantManager,
@@ -1121,6 +1243,7 @@ public struct AssistantIOSCopilotSheet: View {
                             assistant: assistant,
                             session: session,
                             codeActions: codeActions,
+                            zoomNamespace: zoomNamespace,
                             maxReadingWidth: nil,
                             horizontalPadding: 14,
                             bottomInset: 16,
@@ -1142,6 +1265,7 @@ public struct AssistantIOSCopilotSheet: View {
                         text: $inputText,
                         attachments: $pendingAttachments,
                         compact: true,
+                        zoomNamespace: zoomNamespace,
                         onSend: { text, attached in
                             sendPrompt(text, explicitAttachments: attached)
                         },
@@ -1168,20 +1292,13 @@ public struct AssistantIOSCopilotSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if assistant.templateStore.templates.isEmpty {
+                    Menu {
                         Button {
                             assistant.createNewConversation()
                         } label: {
-                            Image(systemName: "square.and.pencil")
+                            Label(String(localized: "New Conversation", bundle: .module), systemImage: "square.and.pencil")
                         }
-                        .accessibilityLabel(String(localized: "New Conversation", bundle: .module))
-                    } else {
-                        Menu {
-                            Button {
-                                assistant.createNewConversation()
-                            } label: {
-                                Label(String(localized: "New Conversation", bundle: .module), systemImage: "square.and.pencil")
-                            }
+                        if !assistant.templateStore.templates.isEmpty {
                             Divider()
                             Section(String(localized: "Templates", bundle: .module)) {
                                 ForEach(assistant.templateStore.templates) { template in
@@ -1192,13 +1309,22 @@ public struct AssistantIOSCopilotSheet: View {
                                     }
                                 }
                             }
-                        } label: {
-                            Image(systemName: "square.and.pencil")
-                        } primaryAction: {
-                            assistant.createNewConversation()
                         }
-                        .accessibilityLabel(String(localized: "New Conversation", bundle: .module))
+                        Divider()
+                        Button {
+                            showTemplatesSheet = true
+                        } label: {
+                            Label(String(localized: "Manage Templates…", bundle: .module), systemImage: "slider.horizontal.3")
+                        }
+                    } label: {
+                        Label(
+                            String(localized: "New Conversation", bundle: .module),
+                            systemImage: "square.and.pencil"
+                        )
+                    } primaryAction: {
+                        assistant.createNewConversation()
                     }
+                    .accessibilityLabel(String(localized: "New Conversation", bundle: .module))
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(String(localized: "Done", bundle: .module)) { dismiss() }
@@ -1220,6 +1346,12 @@ public struct AssistantIOSCopilotSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+        .assistantHapticStrength(assistant.hapticStrength)
+        .sheet(isPresented: $showTemplatesSheet) {
+            AssistantChatTemplatesSheet(assistant: assistant) { template in
+                _ = assistant.createConversation(from: template)
+            }
+        }
     }
 
     private var contextHeaderBar: some View {

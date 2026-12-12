@@ -13,6 +13,7 @@ public nonisolated struct AssistantAttachment: Identifiable, Codable, Equatable,
         case contextSnapshot
         case textFile
         case image
+        case audio
 
         /// Backward-compatible alias for terminal/context snapshot attachments.
         public static let terminalSnapshot: Kind = .contextSnapshot
@@ -27,6 +28,8 @@ public nonisolated struct AssistantAttachment: Identifiable, Codable, Equatable,
                 self = .textFile
             case "image":
                 self = .image
+            case "audio":
+                self = .audio
             default:
                 self = .textFile
             }
@@ -42,12 +45,25 @@ public nonisolated struct AssistantAttachment: Identifiable, Codable, Equatable,
     public var imageData: Data?
     /// Optional lightweight thumbnail JPEG data for fast attachment chip rendering.
     public var previewImageData: Data?
-    /// MIME type for image attachments (e.g. "image/png", "image/jpeg").
+    /// Optional binary audio payload (WAV/MP3 data for audio attachments).
+    public var audioData: Data?
+    /// Short audio format token expected by LLM `input_audio` payloads (e.g. "wav", "mp3").
+    public var audioFormat: String?
+    /// Optional duration of audio attachments in seconds.
+    public var audioDuration: TimeInterval?
+    /// MIME type for image or audio attachments (e.g. "image/png", "audio/wav").
     public var mimeType: String?
     /// Optional badge metadata (e.g. source name or line/redaction summary).
     public var subtitle: String?
     /// Optional system image override for custom snapshot kinds.
     public var iconName: String?
+    /// Internal sidecar blob relative path written by `AssistantConversationDiskStore`
+    /// so binary image payloads stay out of conversation JSON files.
+    public var blobFileName: String?
+    /// Internal sidecar preview blob relative path written by `AssistantConversationDiskStore`.
+    public var previewBlobFileName: String?
+    /// Internal sidecar audio blob relative path written by `AssistantConversationDiskStore`.
+    public var audioBlobFileName: String?
 
     public init(
         id: UUID = UUID(),
@@ -56,9 +72,15 @@ public nonisolated struct AssistantAttachment: Identifiable, Codable, Equatable,
         textContent: String = "",
         imageData: Data? = nil,
         previewImageData: Data? = nil,
+        audioData: Data? = nil,
+        audioFormat: String? = nil,
+        audioDuration: TimeInterval? = nil,
         mimeType: String? = nil,
         subtitle: String? = nil,
-        iconName: String? = nil
+        iconName: String? = nil,
+        blobFileName: String? = nil,
+        previewBlobFileName: String? = nil,
+        audioBlobFileName: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -66,14 +88,25 @@ public nonisolated struct AssistantAttachment: Identifiable, Codable, Equatable,
         self.textContent = textContent
         self.imageData = imageData
         self.previewImageData = previewImageData
+        self.audioData = audioData
+        self.audioFormat = audioFormat
+        self.audioDuration = audioDuration
         self.mimeType = mimeType
         self.subtitle = subtitle
         self.iconName = iconName
+        self.blobFileName = blobFileName
+        self.previewBlobFileName = previewBlobFileName
+        self.audioBlobFileName = audioBlobFileName
     }
 
     /// True when this image attachment has no text fallback and requires a vision-capable model.
     public var requiresVisualInput: Bool {
         kind == .image && textContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// True when this audio attachment has no text fallback and requires an audio-capable model.
+    public var requiresAuditoryInput: Bool {
+        kind == .audio && textContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// Creates a `.textFile` attachment from large pasted text.
@@ -98,6 +131,7 @@ public nonisolated struct AssistantAttachment: Identifiable, Codable, Equatable,
         case .contextSnapshot: "text.viewfinder"
         case .textFile: "doc.text"
         case .image: "photo"
+        case .audio: "waveform"
         }
     }
 
@@ -113,6 +147,8 @@ public nonisolated struct AssistantAttachment: Identifiable, Codable, Equatable,
             return "[File: \(label)]\n```\n\(trimmed)\n```"
         case .image:
             return "[Image: \(label)]"
+        case .audio:
+            return "[Audio Transcript: \(label)]\n```\n\(trimmed)\n```"
         }
     }
 }

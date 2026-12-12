@@ -2,9 +2,11 @@
 //  RemoteLLMClient.swift
 //  AssistantKit
 //
-//  Streaming SSE client supporting OpenAI Chat Completions and Anthropic
-//  Messages APIs with multi-round JSON Schema tool calling, reasoning/thinking
-//  stream separation, image/text attachments, and resilient retries.
+//  Streaming SSE client supporting OpenAI Chat Completions, OpenAI Responses API,
+//  and Anthropic Messages APIs with multi-round JSON Schema tool calling,
+//  structured & inline `<think>` reasoning separation, `preservedThinking`,
+//  provider `extraFields` passthrough, Anthropic Prompt Caching breakpoints,
+//  and resilient retries.
 //
 
 import Foundation
@@ -52,9 +54,29 @@ public nonisolated struct LLMImageAttachment: Equatable, Hashable, Sendable {
     }
 }
 
+public nonisolated struct LLMAudioAttachment: Equatable, Hashable, Sendable {
+    public let data: Data
+    /// Short wire format expected by multimodal `input_audio` payloads (e.g. `"wav"`, `"mp3"`).
+    public let format: String
+    public let mimeType: String
+
+    public init(data: Data, format: String = "wav", mimeType: String? = nil) {
+        self.data = data
+        let cleaned = format.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let effective = cleaned.isEmpty ? "wav" : cleaned
+        self.format = effective
+        self.mimeType = mimeType ?? (effective == "mp3" ? "audio/mpeg" : "audio/\(effective)")
+    }
+}
+
 public nonisolated enum LLMConversationTurn: Equatable, Sendable {
-    case user(text: String, images: [LLMImageAttachment] = [])
-    case assistant(text: String, reasoning: String = "", toolCalls: [LLMToolCall] = [])
+    case user(text: String, images: [LLMImageAttachment] = [], audio: [LLMAudioAttachment] = [])
+    case assistant(
+        text: String,
+        reasoning: String = "",
+        toolCalls: [LLMToolCall] = [],
+        thinkingSignature: String? = nil
+    )
     case toolResult(toolCallId: String, name: String, content: String)
 }
 
@@ -62,11 +84,24 @@ public nonisolated struct LLMResponseTurn: Sendable {
     public let text: String
     public let reasoning: String
     public let toolCalls: [LLMToolCall]
+    public let thinkingSignature: String?
+    public let usage: LLMTokenUsage?
+    public let generatedImages: [LLMImageAttachment]
 
-    public init(text: String, reasoning: String, toolCalls: [LLMToolCall]) {
+    public init(
+        text: String,
+        reasoning: String,
+        toolCalls: [LLMToolCall],
+        thinkingSignature: String? = nil,
+        usage: LLMTokenUsage? = nil,
+        generatedImages: [LLMImageAttachment] = []
+    ) {
         self.text = text
         self.reasoning = reasoning
         self.toolCalls = toolCalls
+        self.thinkingSignature = thinkingSignature
+        self.usage = usage
+        self.generatedImages = generatedImages
     }
 }
 
@@ -139,7 +174,9 @@ public nonisolated struct RemoteLLMClient: Sendable {
         messages: [LLMConversationTurn],
         tools: [LLMToolSchema],
         maxTokens: Int? = nil,
+        enablePromptCaching: Bool = true,
         onReasoningDelta: (@Sendable (String) async -> Void)? = nil,
+        onImageGenerated: (@Sendable (LLMImageAttachment) async -> Void)? = nil,
         onTextDelta: @escaping @Sendable (String) async -> Void
     ) async throws -> LLMResponseTurn {
         let trimmedModel = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -150,7 +187,7 @@ public nonisolated struct RemoteLLMClient: Sendable {
             throw RemoteLLMError.missingAPIKey(config.name)
         }
 
-        switch config.kind.wireFormat {
+        switch config.resolvedWireFormat {
         case .openAIChatCompletions:
             return try await streamOpenAI(
                 config: config,
@@ -161,6 +198,20 @@ public nonisolated struct RemoteLLMClient: Sendable {
                 tools: tools,
                 maxTokens: maxTokens,
                 onReasoningDelta: onReasoningDelta,
+                onImageGenerated: onImageGenerated,
+                onTextDelta: onTextDelta
+            )
+        case .openAIResponses:
+            return try await streamOpenAIResponses(
+                config: config,
+                model: trimmedModel,
+                apiKey: trimmedKey,
+                systemPrompt: systemPrompt,
+                messages: messages,
+                tools: tools,
+                maxTokens: maxTokens,
+                onReasoningDelta: onReasoningDelta,
+                onImageGenerated: onImageGenerated,
                 onTextDelta: onTextDelta
             )
         case .anthropicMessages:
@@ -172,6 +223,7 @@ public nonisolated struct RemoteLLMClient: Sendable {
                 messages: messages,
                 tools: tools,
                 maxTokens: maxTokens,
+                enablePromptCaching: enablePromptCaching,
                 onReasoningDelta: onReasoningDelta,
                 onTextDelta: onTextDelta
             )
@@ -193,43 +245,40 @@ public nonisolated struct RemoteLLMClient: Sendable {
             messages: [.user(text: userPrompt)],
             tools: [],
             maxTokens: maxTokens,
+            enablePromptCaching: false,
             onReasoningDelta: nil,
             onTextDelta: { _ in }
         )
         return turn.text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    // MARK: - OpenAI Chat Completions (SSE)
+    // MARK: - Payload Builders (Testable Pure Functions)
 
-    private func streamOpenAI(
+    public static func buildOpenAIChatPayload(
         config: AIProviderConfig,
         model: String,
-        apiKey: String?,
         systemPrompt: String,
         messages: [LLMConversationTurn],
         tools: [LLMToolSchema],
-        maxTokens: Int?,
-        onReasoningDelta: (@Sendable (String) async -> Void)?,
-        onTextDelta: @escaping @Sendable (String) async -> Void
-    ) async throws -> LLMResponseTurn {
-        guard let url = AIURLBuilder.endpointURL(
-            baseURL: config.baseURL,
-            appendV1: config.appendV1Suffix,
-            path: "chat/completions"
-        ) else {
-            throw RemoteLLMError.invalidURL(config.baseURL)
-        }
+        maxTokens: Int? = nil
+    ) -> [String: Any] {
+        let capabilities = AssistantModelCapabilities.resolved(for: .custom(providerId: config.id), config: config)
+        let useDeveloperRole = capabilities.contains(.developerRole)
+        let preserveReasoning = capabilities.contains(.preservedThinking)
 
         var wireMessages: [[String: Any]] = []
         let trimmedSystem = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedSystem.isEmpty {
-            wireMessages.append(["role": "system", "content": trimmedSystem])
+            wireMessages.append([
+                "role": useDeveloperRole ? "developer" : "system",
+                "content": trimmedSystem,
+            ])
         }
 
         for turn in messages {
             switch turn {
-            case let .user(text, images):
-                if images.isEmpty {
+            case let .user(text, images, audio):
+                if images.isEmpty && audio.isEmpty {
                     wireMessages.append(["role": "user", "content": text])
                 } else {
                     var parts: [[String: Any]] = []
@@ -243,19 +292,34 @@ public nonisolated struct RemoteLLMClient: Sendable {
                             "image_url": ["url": dataURL],
                         ])
                     }
+                    for aud in audio {
+                        parts.append([
+                            "type": "input_audio",
+                            "input_audio": [
+                                "data": aud.data.base64EncodedString(),
+                                "format": aud.format,
+                            ],
+                        ])
+                    }
                     wireMessages.append(["role": "user", "content": parts])
                 }
 
-            case let .assistant(text, _, toolCalls):
+            case let .assistant(text, reasoning, toolCalls, _):
                 var dict: [String: Any] = ["role": "assistant"]
                 if !text.isEmpty {
                     dict["content"] = text
                 } else if toolCalls.isEmpty {
                     dict["content"] = ""
                 }
+                if preserveReasoning {
+                    let trimmedReasoning = reasoning.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmedReasoning.isEmpty {
+                        dict["reasoning_content"] = trimmedReasoning
+                    }
+                }
                 if !toolCalls.isEmpty {
                     dict["tool_calls"] = toolCalls.map { call -> [String: Any] in
-                        [
+                        var item: [String: Any] = [
                             "id": call.id,
                             "type": "function",
                             "function": [
@@ -263,6 +327,12 @@ public nonisolated struct RemoteLLMClient: Sendable {
                                 "arguments": call.argumentsJSON,
                             ],
                         ]
+                        if let extras = call.extraFields {
+                            for (k, v) in extras where !["id", "type", "function"].contains(k) {
+                                item[k] = v.toFoundationObject()
+                            }
+                        }
+                        return item
                     }
                 }
                 wireMessages.append(dict)
@@ -283,9 +353,13 @@ public nonisolated struct RemoteLLMClient: Sendable {
             "stream": true,
         ]
         if let effectiveMaxTokens = maxTokens ?? config.maxOutputTokens {
-            payload["max_tokens"] = effectiveMaxTokens
+            if usesMaxCompletionTokens(model: model, kind: config.kind) {
+                payload["max_completion_tokens"] = effectiveMaxTokens
+            } else {
+                payload["max_tokens"] = effectiveMaxTokens
+            }
         }
-        if let temp = config.temperature, Self.supportsTemperatureParameter(model: model, wireFormat: .openAIChatCompletions) {
+        if let temp = config.temperature, supportsTemperatureParameter(model: model, wireFormat: .openAIChatCompletions) {
             payload["temperature"] = min(2.0, max(0.0, temp))
         }
         if !tools.isEmpty {
@@ -301,112 +375,122 @@ public nonisolated struct RemoteLLMClient: Sendable {
             }
             payload["tool_choice"] = "auto"
         }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = requestTimeout
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        let effectiveToken = (apiKey?.isEmpty == false) ? apiKey : config.kind.defaultAuthToken
-        if let token = effectiveToken, !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
-        if let ua = config.customUserAgent?.trimmingCharacters(in: .whitespacesAndNewlines), !ua.isEmpty {
-            request.setValue(ua, forHTTPHeaderField: "User-Agent")
-        }
-        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
-
-        let (bytes, response) = try await session.bytes(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw RemoteLLMError.invalidResponse
-        }
-        guard (200 ..< 300).contains(http.statusCode) else {
-            let errorBody = try await collectBody(from: bytes)
-            throw RemoteLLMError.httpError(
-                statusCode: http.statusCode,
-                message: AIProviderStore.extractErrorMessage(from: errorBody)
-            )
-        }
-
-        var fullText = ""
-        var fullReasoning = ""
-        var toolSlots: [Int: (id: String, name: String, args: String)] = [:]
-
-        for try await line in bytes.lines {
-            try Task.checkCancellation()
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard trimmed.hasPrefix("data:") else { continue }
-            let dataStr = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
-            if dataStr == "[DONE]" { break }
-            guard let data = dataStr.data(using: .utf8),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let choices = json["choices"] as? [[String: Any]],
-                  let first = choices.first,
-                  let delta = first["delta"] as? [String: Any]
-            else {
-                continue
-            }
-
-            if let reasoning = (delta["reasoning_content"] as? String) ?? (delta["reasoning"] as? String), !reasoning.isEmpty {
-                fullReasoning += reasoning
-                await onReasoningDelta?(reasoning)
-            }
-
-            if let content = delta["content"] as? String, !content.isEmpty {
-                fullText += content
-                await onTextDelta(content)
-            }
-
-            if let deltaCalls = delta["tool_calls"] as? [[String: Any]] {
-                for call in deltaCalls {
-                    let index = (call["index"] as? Int) ?? 0
-                    var slot = toolSlots[index] ?? (id: "call_\(index)_\(UUID().uuidString.prefix(8))", name: "", args: "")
-                    if let id = call["id"] as? String, !id.isEmpty {
-                        slot.id = id
-                    }
-                    if let fn = call["function"] as? [String: Any] {
-                        if let name = fn["name"] as? String, !name.isEmpty {
-                            slot.name += name
-                        }
-                        if let args = fn["arguments"] as? String {
-                            slot.args += args
-                        }
-                    }
-                    toolSlots[index] = slot
-                }
-            }
-        }
-
-        let orderedCalls = toolSlots.keys.sorted().compactMap { idx -> LLMToolCall? in
-            guard let slot = toolSlots[idx], !slot.name.isEmpty else { return nil }
-            let args = slot.args.trimmingCharacters(in: .whitespacesAndNewlines)
-            return LLMToolCall(id: slot.id, name: slot.name, argumentsJSON: args.isEmpty ? "{}" : args)
-        }
-
-        return LLMResponseTurn(text: fullText, reasoning: fullReasoning, toolCalls: orderedCalls)
+        applyAdditionalBodyFields(config.additionalBodyFields, to: &payload)
+        return payload
     }
 
-    // MARK: - Anthropic Messages (SSE)
-
-    private func streamAnthropic(
+    public static func buildOpenAIResponsesPayload(
         config: AIProviderConfig,
         model: String,
-        apiKey: String?,
         systemPrompt: String,
         messages: [LLMConversationTurn],
         tools: [LLMToolSchema],
-        maxTokens: Int?,
-        onReasoningDelta: (@Sendable (String) async -> Void)?,
-        onTextDelta: @escaping @Sendable (String) async -> Void
-    ) async throws -> LLMResponseTurn {
-        guard let url = AIURLBuilder.endpointURL(
-            baseURL: config.baseURL,
-            appendV1: config.appendV1Suffix,
-            path: "messages"
-        ) else {
-            throw RemoteLLMError.invalidURL(config.baseURL)
+        maxTokens: Int? = nil
+    ) -> [String: Any] {
+        var inputItems: [[String: Any]] = []
+
+        for turn in messages {
+            switch turn {
+            case let .user(text, images, audio):
+                if images.isEmpty && audio.isEmpty {
+                    inputItems.append([
+                        "type": "message",
+                        "role": "user",
+                        "content": [["type": "input_text", "text": text]],
+                    ])
+                } else {
+                    var parts: [[String: Any]] = []
+                    if !text.isEmpty {
+                        parts.append(["type": "input_text", "text": text])
+                    }
+                    for img in images {
+                        let dataURL = "data:\(img.mimeType);base64,\(img.data.base64EncodedString())"
+                        parts.append([
+                            "type": "input_image",
+                            "image_url": dataURL,
+                        ])
+                    }
+                    for aud in audio {
+                        parts.append([
+                            "type": "input_audio",
+                            "input_audio": [
+                                "data": aud.data.base64EncodedString(),
+                                "format": aud.format,
+                            ],
+                        ])
+                    }
+                    inputItems.append([
+                        "type": "message",
+                        "role": "user",
+                        "content": parts,
+                    ])
+                }
+
+            case let .assistant(text, _, toolCalls, _):
+                if !text.isEmpty {
+                    inputItems.append([
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [["type": "output_text", "text": text]],
+                    ])
+                }
+                for call in toolCalls {
+                    inputItems.append([
+                        "type": "function_call",
+                        "call_id": call.id,
+                        "name": call.name,
+                        "arguments": call.argumentsJSON,
+                    ])
+                }
+
+            case let .toolResult(toolCallId, _, content):
+                inputItems.append([
+                    "type": "function_call_output",
+                    "call_id": toolCallId,
+                    "output": content,
+                ])
+            }
         }
 
+        var payload: [String: Any] = [
+            "model": model,
+            "input": inputItems,
+            "stream": true,
+        ]
+        let trimmedSystem = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedSystem.isEmpty {
+            payload["instructions"] = trimmedSystem
+        }
+        if let effectiveMaxTokens = maxTokens ?? config.maxOutputTokens {
+            payload["max_output_tokens"] = effectiveMaxTokens
+        }
+        if let temp = config.temperature, supportsTemperatureParameter(model: model, wireFormat: .openAIResponses) {
+            payload["temperature"] = min(2.0, max(0.0, temp))
+        }
+        if !tools.isEmpty {
+            payload["tools"] = tools.map { tool -> [String: Any] in
+                [
+                    "type": "function",
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": tool.inputSchemaObject(),
+                ]
+            }
+            payload["tool_choice"] = "auto"
+        }
+        applyAdditionalBodyFields(config.additionalBodyFields, to: &payload)
+        return payload
+    }
+
+    public static func buildAnthropicPayload(
+        config: AIProviderConfig,
+        model: String,
+        systemPrompt: String,
+        messages: [LLMConversationTurn],
+        tools: [LLMToolSchema],
+        maxTokens: Int? = nil,
+        enablePromptCaching: Bool = true
+    ) -> [String: Any] {
         var wireMessages: [[String: Any]] = []
         var pendingToolResults: [[String: Any]] = []
 
@@ -421,9 +505,25 @@ public nonisolated struct RemoteLLMClient: Sendable {
 
         for turn in messages {
             switch turn {
-            case let .user(text, images):
-                flushToolResults()
-                if images.isEmpty {
+            case let .user(text, images, _):
+                if !pendingToolResults.isEmpty {
+                    // Merge trailing user blocks (e.g. multimodal tool images) into the same
+                    // `user` message as `tool_result` blocks so Anthropic strict role alternation holds.
+                    for img in images {
+                        pendingToolResults.append([
+                            "type": "image",
+                            "source": [
+                                "type": "base64",
+                                "media_type": img.mimeType,
+                                "data": img.data.base64EncodedString(),
+                            ],
+                        ])
+                    }
+                    if !text.isEmpty {
+                        pendingToolResults.append(["type": "text", "text": text])
+                    }
+                    flushToolResults()
+                } else if images.isEmpty {
                     wireMessages.append(["role": "user", "content": text])
                 } else {
                     var blocks: [[String: Any]] = []
@@ -443,9 +543,17 @@ public nonisolated struct RemoteLLMClient: Sendable {
                     wireMessages.append(["role": "user", "content": blocks])
                 }
 
-            case let .assistant(text, _, toolCalls):
+            case let .assistant(text, reasoning, toolCalls, thinkingSignature):
                 flushToolResults()
                 var blocks: [[String: Any]] = []
+                let trimmedReasoning = reasoning.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let sig = thinkingSignature, !sig.isEmpty, !trimmedReasoning.isEmpty {
+                    blocks.append([
+                        "type": "thinking",
+                        "thinking": trimmedReasoning,
+                        "signature": sig,
+                    ])
+                }
                 if !text.isEmpty {
                     blocks.append(["type": "text", "text": text])
                 }
@@ -471,38 +579,174 @@ public nonisolated struct RemoteLLMClient: Sendable {
         }
         flushToolResults()
 
+        // Mark the penultimate turn as an Anthropic prompt-cache breakpoint so multi-turn
+        // prefixes stay warm without invalidating on the brand-new final user turn.
+        if enablePromptCaching, wireMessages.count >= 2 {
+            let targetIndex = wireMessages.count - 2
+            var targetMessage = wireMessages[targetIndex]
+            if let text = targetMessage["content"] as? String, !text.isEmpty {
+                targetMessage["content"] = [[
+                    "type": "text",
+                    "text": text,
+                    "cache_control": ["type": "ephemeral"],
+                ]]
+                wireMessages[targetIndex] = targetMessage
+            } else if var blocks = targetMessage["content"] as? [[String: Any]], !blocks.isEmpty {
+                let lastIdx = blocks.count - 1
+                if (blocks[lastIdx]["type"] as? String) != "thinking" {
+                    blocks[lastIdx]["cache_control"] = ["type": "ephemeral"]
+                    targetMessage["content"] = blocks
+                    wireMessages[targetIndex] = targetMessage
+                }
+            }
+        }
+
         let defaultMaxTokens = (model.lowercased().contains("3-5") || model.lowercased().contains("3.5")) ? 8192 : 16384
         var payload: [String: Any] = [
             "model": model,
             "max_tokens": maxTokens ?? config.maxOutputTokens ?? defaultMaxTokens,
-            "system": systemPrompt,
             "messages": wireMessages,
             "stream": true,
         ]
-        if let temp = config.temperature {
+        let trimmedSystem = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedSystem.isEmpty {
+            if enablePromptCaching {
+                payload["system"] = [[
+                    "type": "text",
+                    "text": trimmedSystem,
+                    "cache_control": ["type": "ephemeral"],
+                ]]
+            } else {
+                payload["system"] = trimmedSystem
+            }
+        }
+
+        let hasExplicitThinking = config.additionalBodyFields["thinking"] != nil
+        if let temp = config.temperature, !hasExplicitThinking {
             payload["temperature"] = min(1.0, max(0.0, temp))
         }
         if !tools.isEmpty {
-            payload["tools"] = tools.map { tool -> [String: Any] in
+            var encodedTools: [[String: Any]] = tools.map { tool in
                 [
                     "name": tool.name,
                     "description": tool.description,
                     "input_schema": tool.inputSchemaObject(),
                 ]
             }
+            if enablePromptCaching, !encodedTools.isEmpty {
+                encodedTools[encodedTools.count - 1]["cache_control"] = ["type": "ephemeral"]
+            }
+            payload["tools"] = encodedTools
+        }
+        applyAdditionalBodyFields(config.additionalBodyFields, to: &payload)
+        return payload
+    }
+
+    // MARK: - Generated Image Decoding Helpers
+
+    /// Parses a `data:image/...;base64,...` URI into an `LLMImageAttachment`.
+    public static func parseImageFromDataURL(_ raw: String) -> LLMImageAttachment? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.lowercased().hasPrefix("data:"),
+              let commaIdx = trimmed.firstIndex(of: ",")
+        else { return nil }
+        let header = String(trimmed[trimmed.index(trimmed.startIndex, offsetBy: 5) ..< commaIdx])
+        let payload = String(trimmed[trimmed.index(after: commaIdx)...])
+        guard header.lowercased().contains(";base64"),
+              let data = Data(base64Encoded: payload, options: .ignoreUnknownCharacters),
+              !data.isEmpty
+        else { return nil }
+        let mime = header.split(separator: ";").first.map(String.init) ?? "image/png"
+        return LLMImageAttachment(data: data, mimeType: mime.isEmpty ? "image/png" : mime)
+    }
+
+    /// Extracts generated images from an OpenAI-compatible Chat Completions `delta` object
+    /// (supports OpenRouter / Gemini `delta.images` with `image_url.url` or `b64_json`).
+    public static func parseGeneratedImages(fromChatDelta delta: [String: Any]) -> [LLMImageAttachment] {
+        guard let imageItems = delta["images"] as? [[String: Any]] else { return [] }
+        var decoded: [LLMImageAttachment] = []
+        for item in imageItems {
+            if let imageURLObj = item["image_url"] as? [String: Any],
+               let urlStr = imageURLObj["url"] as? String,
+               let parsed = parseImageFromDataURL(urlStr)
+            {
+                decoded.append(parsed)
+                continue
+            }
+            if let directURL = item["url"] as? String,
+               let parsed = parseImageFromDataURL(directURL)
+            {
+                decoded.append(parsed)
+                continue
+            }
+            if let b64 = (item["b64_json"] as? String) ?? (item["data"] as? String),
+               let raw = Data(base64Encoded: b64, options: .ignoreUnknownCharacters),
+               !raw.isEmpty
+            {
+                let mime = (item["mime_type"] as? String) ?? (item["mimeType"] as? String) ?? "image/png"
+                decoded.append(LLMImageAttachment(data: raw, mimeType: mime))
+            }
+        }
+        return decoded
+    }
+
+    /// Extracts a generated image from a Responses API `image_generation_call` output item.
+    public static func parseGeneratedImage(fromResponsesItem item: [String: Any]) -> LLMImageAttachment? {
+        guard (item["type"] as? String) == "image_generation_call",
+              let resultStr = item["result"] as? String,
+              !resultStr.isEmpty
+        else { return nil }
+        if let parsed = parseImageFromDataURL(resultStr) {
+            return parsed
+        }
+        guard let raw = Data(base64Encoded: resultStr, options: .ignoreUnknownCharacters),
+              !raw.isEmpty
+        else { return nil }
+        let ext = (item["output_format"] as? String)?.lowercased() ?? "png"
+        let mime: String
+        switch ext {
+        case "jpg", "jpeg": mime = "image/jpeg"
+        case "webp": mime = "image/webp"
+        default: mime = "image/png"
+        }
+        return LLMImageAttachment(data: raw, mimeType: mime)
+    }
+
+    // MARK: - OpenAI Chat Completions (SSE)
+
+    private func streamOpenAI(
+        config: AIProviderConfig,
+        model: String,
+        apiKey: String?,
+        systemPrompt: String,
+        messages: [LLMConversationTurn],
+        tools: [LLMToolSchema],
+        maxTokens: Int?,
+        onReasoningDelta: (@Sendable (String) async -> Void)?,
+        onImageGenerated: (@Sendable (LLMImageAttachment) async -> Void)?,
+        onTextDelta: @escaping @Sendable (String) async -> Void
+    ) async throws -> LLMResponseTurn {
+        guard let url = AIURLBuilder.endpointURL(
+            baseURL: config.baseURL,
+            appendV1: config.appendV1Suffix,
+            path: "chat/completions"
+        ) else {
+            throw RemoteLLMError.invalidURL(config.baseURL)
         }
 
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = requestTimeout
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        if let key = apiKey, !key.isEmpty {
-            request.setValue(key, forHTTPHeaderField: "x-api-key")
-        }
-        if let ua = config.customUserAgent?.trimmingCharacters(in: .whitespacesAndNewlines), !ua.isEmpty {
-            request.setValue(ua, forHTTPHeaderField: "User-Agent")
+        let payload = Self.buildOpenAIChatPayload(
+            config: config,
+            model: model,
+            systemPrompt: systemPrompt,
+            messages: messages,
+            tools: tools,
+            maxTokens: maxTokens
+        )
+
+        var request = makeBaseRequest(url: url, config: config)
+        let effectiveToken = (apiKey?.isEmpty == false) ? apiKey : config.kind.defaultAuthToken
+        if let token = effectiveToken, !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
 
@@ -520,6 +764,351 @@ public nonisolated struct RemoteLLMClient: Sendable {
 
         var fullText = ""
         var fullReasoning = ""
+        var usage: LLMTokenUsage?
+        var generatedImages: [LLMImageAttachment] = []
+        var reasoningSplitter = InlineReasoningStreamSplitter()
+        var toolAggregator = StreamingToolCallAggregator()
+
+        for try await line in bytes.lines {
+            try Task.checkCancellation()
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard trimmed.hasPrefix("data:") else { continue }
+            let dataStr = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
+            if dataStr == "[DONE]" { break }
+            guard let data = dataStr.data(using: .utf8),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            else {
+                continue
+            }
+
+            if let streamErr = AIProviderStore.extractStructuredErrorMessage(from: json) {
+                throw RemoteLLMError.httpError(statusCode: 500, message: streamErr)
+            }
+
+            if let usageDict = json["usage"] as? [String: Any] {
+                let prompt = (usageDict["prompt_tokens"] as? Int) ?? 0
+                let completion = (usageDict["completion_tokens"] as? Int) ?? 0
+                let details = usageDict["prompt_tokens_details"] as? [String: Any]
+                let cached = (details?["cached_tokens"] as? Int) ?? 0
+                if prompt > 0 || completion > 0 {
+                    usage = LLMTokenUsage(promptTokens: prompt, completionTokens: completion, cachedTokens: cached)
+                }
+            }
+
+            guard let choices = json["choices"] as? [[String: Any]],
+                  let first = choices.first,
+                  let delta = first["delta"] as? [String: Any]
+            else {
+                continue
+            }
+
+            if let reasoning = (delta["reasoning_content"] as? String) ?? (delta["reasoning"] as? String), !reasoning.isEmpty {
+                reasoningSplitter.disableForStructuredReasoning()
+                fullReasoning += reasoning
+                await onReasoningDelta?(reasoning)
+            }
+
+            if let content = delta["content"] as? String, !content.isEmpty {
+                let split = reasoningSplitter.consume(content)
+                if !split.reasoning.isEmpty {
+                    fullReasoning += split.reasoning
+                    await onReasoningDelta?(split.reasoning)
+                }
+                if !split.text.isEmpty {
+                    fullText += split.text
+                    await onTextDelta(split.text)
+                }
+            }
+
+            if let deltaCalls = delta["tool_calls"] as? [[String: Any]] {
+                for call in deltaCalls {
+                    toolAggregator.appendDelta(call)
+                }
+            }
+
+            let deltaImages = Self.parseGeneratedImages(fromChatDelta: delta)
+            if !deltaImages.isEmpty {
+                for image in deltaImages {
+                    generatedImages.append(image)
+                    await onImageGenerated?(image)
+                }
+            }
+        }
+
+        let tail = reasoningSplitter.flush()
+        if !tail.reasoning.isEmpty {
+            fullReasoning += tail.reasoning
+            await onReasoningDelta?(tail.reasoning)
+        }
+        if !tail.text.isEmpty {
+            fullText += tail.text
+            await onTextDelta(tail.text)
+        }
+
+        let orderedCalls = toolAggregator.finalize(tools: tools)
+        return LLMResponseTurn(
+            text: fullText,
+            reasoning: fullReasoning,
+            toolCalls: orderedCalls,
+            usage: usage,
+            generatedImages: generatedImages
+        )
+    }
+
+    // MARK: - OpenAI Responses API (SSE)
+
+    private func streamOpenAIResponses(
+        config: AIProviderConfig,
+        model: String,
+        apiKey: String?,
+        systemPrompt: String,
+        messages: [LLMConversationTurn],
+        tools: [LLMToolSchema],
+        maxTokens: Int?,
+        onReasoningDelta: (@Sendable (String) async -> Void)?,
+        onImageGenerated: (@Sendable (LLMImageAttachment) async -> Void)?,
+        onTextDelta: @escaping @Sendable (String) async -> Void
+    ) async throws -> LLMResponseTurn {
+        guard let url = AIURLBuilder.endpointURL(
+            baseURL: config.baseURL,
+            appendV1: config.appendV1Suffix,
+            path: "responses"
+        ) else {
+            throw RemoteLLMError.invalidURL(config.baseURL)
+        }
+
+        let payload = Self.buildOpenAIResponsesPayload(
+            config: config,
+            model: model,
+            systemPrompt: systemPrompt,
+            messages: messages,
+            tools: tools,
+            maxTokens: maxTokens
+        )
+
+        var request = makeBaseRequest(url: url, config: config)
+        let effectiveToken = (apiKey?.isEmpty == false) ? apiKey : config.kind.defaultAuthToken
+        if let token = effectiveToken, !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+
+        let (bytes, response) = try await session.bytes(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw RemoteLLMError.invalidResponse
+        }
+        guard (200 ..< 300).contains(http.statusCode) else {
+            let errorBody = try await collectBody(from: bytes)
+            throw RemoteLLMError.httpError(
+                statusCode: http.statusCode,
+                message: AIProviderStore.extractErrorMessage(from: errorBody)
+            )
+        }
+
+        var fullText = ""
+        var fullReasoning = ""
+        var usage: LLMTokenUsage?
+        var generatedImages: [LLMImageAttachment] = []
+        var emittedImageItemIDs: Set<String> = []
+        var streamedDedupKeys: Set<String> = []
+        var toolAccumulator = ResponsesToolCallAccumulator()
+
+        for try await line in bytes.lines {
+            try Task.checkCancellation()
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard trimmed.hasPrefix("data:") else { continue }
+            let dataStr = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
+            if dataStr == "[DONE]" { break }
+            guard let data = dataStr.data(using: .utf8),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            else {
+                continue
+            }
+
+            let eventType = (json["type"] as? String) ?? ""
+            if eventType == "response.failed" || eventType == "error" {
+                let errMsg = AIProviderStore.extractStructuredErrorMessage(from: json)
+                    ?? ((json["response"] as? [String: Any]).flatMap { AIProviderStore.extractStructuredErrorMessage(from: $0) })
+                    ?? "Responses stream failed."
+                throw RemoteLLMError.httpError(statusCode: 500, message: errMsg)
+            }
+            if eventType.isEmpty, let streamErr = AIProviderStore.extractStructuredErrorMessage(from: json) {
+                throw RemoteLLMError.httpError(statusCode: 500, message: streamErr)
+            }
+
+            let itemID = json["item_id"] as? String
+            let summaryIdx = json["summary_index"] as? Int
+            let dedupKey: String? = itemID.map { id in
+                eventType.contains("summary") ? "\(id)_summary_\(summaryIdx ?? 0)" : id
+            }
+
+            switch eventType {
+            case "response.output_text.delta":
+                if let delta = json["delta"] as? String, !delta.isEmpty {
+                    if let key = dedupKey { streamedDedupKeys.insert(key) }
+                    fullText += delta
+                    await onTextDelta(delta)
+                }
+
+            case "response.output_text.done":
+                if let text = json["text"] as? String, !text.isEmpty {
+                    if let key = dedupKey, !streamedDedupKeys.insert(key).inserted { break }
+                    fullText += text
+                    await onTextDelta(text)
+                }
+
+            case "response.reasoning_text.delta", "response.reasoning_summary_text.delta":
+                if let delta = json["delta"] as? String, !delta.isEmpty {
+                    if let key = dedupKey { streamedDedupKeys.insert(key) }
+                    fullReasoning += delta
+                    await onReasoningDelta?(delta)
+                }
+
+            case "response.reasoning_text.done", "response.reasoning_summary_text.done":
+                if let text = json["text"] as? String, !text.isEmpty {
+                    if let key = dedupKey, !streamedDedupKeys.insert(key).inserted { break }
+                    fullReasoning += text
+                    await onReasoningDelta?(text)
+                }
+
+            case "response.refusal.delta":
+                if let delta = json["delta"] as? String, !delta.isEmpty {
+                    fullText += delta
+                    await onTextDelta(delta)
+                }
+
+            case "response.refusal.done":
+                if let refusal = (json["refusal"] as? String) ?? (json["text"] as? String), !refusal.isEmpty, fullText.isEmpty {
+                    fullText += refusal
+                    await onTextDelta(refusal)
+                }
+
+            case "response.function_call_arguments.delta", "response.tool_call_arguments.delta":
+                toolAccumulator.update(
+                    itemID: itemID,
+                    name: json["name"] as? String,
+                    arguments: json["delta"] as? String,
+                    appendArguments: true
+                )
+
+            case "response.function_call_arguments.done", "response.tool_call_arguments.done":
+                toolAccumulator.update(
+                    itemID: itemID,
+                    name: json["name"] as? String,
+                    arguments: json["arguments"] as? String,
+                    appendArguments: false
+                )
+
+            case "response.output_item.added", "response.output_item.done":
+                if let item = json["item"] as? [String: Any],
+                   let itemType = item["type"] as? String
+                {
+                    if itemType == "function_call" || itemType == "tool_call" {
+                        let fn = item["function"] as? [String: Any]
+                        toolAccumulator.update(
+                            itemID: item["id"] as? String,
+                            callID: item["call_id"] as? String,
+                            name: (item["name"] as? String) ?? (fn?["name"] as? String),
+                            arguments: (item["arguments"] as? String) ?? (fn?["arguments"] as? String),
+                            appendArguments: false
+                        )
+                    } else if eventType == "response.output_item.done",
+                              itemType == "image_generation_call",
+                              let img = Self.parseGeneratedImage(fromResponsesItem: item)
+                    {
+                        let imageKey = (item["id"] as? String) ?? UUID().uuidString
+                        if emittedImageItemIDs.insert(imageKey).inserted {
+                            generatedImages.append(img)
+                            await onImageGenerated?(img)
+                        }
+                    }
+                }
+
+            case "response.completed":
+                if let respObj = json["response"] as? [String: Any],
+                   let usageDict = respObj["usage"] as? [String: Any]
+                {
+                    let inputTok = (usageDict["input_tokens"] as? Int) ?? 0
+                    let outputTok = (usageDict["output_tokens"] as? Int) ?? 0
+                    let details = usageDict["input_tokens_details"] as? [String: Any]
+                    let cached = (details?["cached_tokens"] as? Int) ?? 0
+                    if inputTok > 0 || outputTok > 0 {
+                        usage = LLMTokenUsage(promptTokens: inputTok, completionTokens: outputTok, cachedTokens: cached)
+                    }
+                }
+
+            default:
+                break
+            }
+        }
+
+        let orderedCalls = toolAccumulator.finalize(tools: tools)
+        return LLMResponseTurn(
+            text: fullText,
+            reasoning: fullReasoning,
+            toolCalls: orderedCalls,
+            usage: usage,
+            generatedImages: generatedImages
+        )
+    }
+
+    // MARK: - Anthropic Messages (SSE)
+
+    private func streamAnthropic(
+        config: AIProviderConfig,
+        model: String,
+        apiKey: String?,
+        systemPrompt: String,
+        messages: [LLMConversationTurn],
+        tools: [LLMToolSchema],
+        maxTokens: Int?,
+        enablePromptCaching: Bool,
+        onReasoningDelta: (@Sendable (String) async -> Void)?,
+        onTextDelta: @escaping @Sendable (String) async -> Void
+    ) async throws -> LLMResponseTurn {
+        guard let url = AIURLBuilder.endpointURL(
+            baseURL: config.baseURL,
+            appendV1: config.appendV1Suffix,
+            path: "messages"
+        ) else {
+            throw RemoteLLMError.invalidURL(config.baseURL)
+        }
+
+        let payload = Self.buildAnthropicPayload(
+            config: config,
+            model: model,
+            systemPrompt: systemPrompt,
+            messages: messages,
+            tools: tools,
+            maxTokens: maxTokens,
+            enablePromptCaching: enablePromptCaching
+        )
+
+        var request = makeBaseRequest(url: url, config: config)
+        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        if let key = apiKey, !key.isEmpty {
+            request.setValue(key, forHTTPHeaderField: "x-api-key")
+        }
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+
+        let (bytes, response) = try await session.bytes(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw RemoteLLMError.invalidResponse
+        }
+        guard (200 ..< 300).contains(http.statusCode) else {
+            let errorBody = try await collectBody(from: bytes)
+            throw RemoteLLMError.httpError(
+                statusCode: http.statusCode,
+                message: AIProviderStore.extractErrorMessage(from: errorBody)
+            )
+        }
+
+        var fullText = ""
+        var fullReasoning = ""
+        var thinkingSignature = ""
+        var inputTokens = 0
+        var outputTokens = 0
+        var cachedTokens = 0
         var toolSlots: [Int: (id: String, name: String, args: String)] = [:]
 
         for try await line in bytes.lines {
@@ -535,6 +1124,17 @@ public nonisolated struct RemoteLLMClient: Sendable {
             }
 
             switch eventType {
+            case "message_start":
+                if let msg = json["message"] as? [String: Any],
+                   let u = msg["usage"] as? [String: Any]
+                {
+                    inputTokens = (u["input_tokens"] as? Int) ?? inputTokens
+                    cachedTokens = (u["cache_read_input_tokens"] as? Int) ?? cachedTokens
+                }
+            case "message_delta":
+                if let u = json["usage"] as? [String: Any] {
+                    outputTokens = (u["output_tokens"] as? Int) ?? outputTokens
+                }
             case "content_block_start":
                 if let index = json["index"] as? Int,
                    let block = json["content_block"] as? [String: Any],
@@ -554,6 +1154,8 @@ public nonisolated struct RemoteLLMClient: Sendable {
                     } else if deltaType == "thinking_delta", let thinking = delta["thinking"] as? String, !thinking.isEmpty {
                         fullReasoning += thinking
                         await onReasoningDelta?(thinking)
+                    } else if deltaType == "signature_delta", let sig = delta["signature"] as? String, !sig.isEmpty {
+                        thinkingSignature += sig
                     } else if deltaType == "input_json_delta",
                               let index = json["index"] as? Int,
                               let partial = delta["partial_json"] as? String,
@@ -564,11 +1166,8 @@ public nonisolated struct RemoteLLMClient: Sendable {
                     }
                 }
             case "error":
-                if let err = json["error"] as? [String: Any],
-                   let msg = err["message"] as? String
-                {
-                    throw RemoteLLMError.httpError(statusCode: 500, message: msg)
-                }
+                let msg = AIProviderStore.extractStructuredErrorMessage(from: json) ?? "Anthropic stream error"
+                throw RemoteLLMError.httpError(statusCode: 500, message: msg)
             default:
                 break
             }
@@ -576,15 +1175,63 @@ public nonisolated struct RemoteLLMClient: Sendable {
 
         let orderedCalls = toolSlots.keys.sorted().compactMap { idx -> LLMToolCall? in
             guard let slot = toolSlots[idx], !slot.name.isEmpty else { return nil }
-            let args = slot.args.trimmingCharacters(in: .whitespacesAndNewlines)
-            return LLMToolCall(id: slot.id, name: slot.name, argumentsJSON: args.isEmpty ? "{}" : args)
+            let repaired = ToolCallArgumentSanitizer.sanitize(
+                arguments: slot.args,
+                toolName: slot.name,
+                tools: tools
+            )
+            return LLMToolCall(id: slot.id, name: slot.name, argumentsJSON: repaired)
         }
 
-        return LLMResponseTurn(text: fullText, reasoning: fullReasoning, toolCalls: orderedCalls)
+        let usage: LLMTokenUsage? = (inputTokens > 0 || outputTokens > 0)
+            ? LLMTokenUsage(promptTokens: inputTokens, completionTokens: outputTokens, cachedTokens: cachedTokens)
+            : nil
+
+        return LLMResponseTurn(
+            text: fullText,
+            reasoning: fullReasoning,
+            toolCalls: orderedCalls,
+            thinkingSignature: thinkingSignature.isEmpty ? nil : thinkingSignature,
+            usage: usage
+        )
+    }
+
+    // MARK: - Helpers
+
+    private func makeBaseRequest(url: URL, config: AIProviderConfig) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = requestTimeout
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        if let ua = config.customUserAgent?.trimmingCharacters(in: .whitespacesAndNewlines), !ua.isEmpty {
+            request.setValue(ua, forHTTPHeaderField: "User-Agent")
+        }
+        for (headerKey, headerValue) in config.customHeaders where !headerKey.trimmingCharacters(in: .whitespaces).isEmpty {
+            request.setValue(headerValue, forHTTPHeaderField: headerKey)
+        }
+        return request
+    }
+
+    private static func applyAdditionalBodyFields(_ extra: [String: AssistantJSONValue], to payload: inout [String: Any]) {
+        guard !extra.isEmpty else { return }
+        for (key, value) in extra where !key.isEmpty {
+            payload[key] = value.toFoundationObject()
+        }
+    }
+
+    private static func usesMaxCompletionTokens(model: String, kind: AIProviderKind) -> Bool {
+        guard kind == .openAI else { return false }
+        let lower = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let baseName = lower.split(separator: "/").last.map(String.init) ?? lower
+        return baseName == "o1" || baseName.hasPrefix("o1-")
+            || baseName == "o3" || baseName.hasPrefix("o3-")
+            || baseName == "o4" || baseName.hasPrefix("o4-")
+            || baseName == "gpt-5" || baseName.hasPrefix("gpt-5")
     }
 
     private static func supportsTemperatureParameter(model: String, wireFormat: AIWireFormat) -> Bool {
-        guard wireFormat == .openAIChatCompletions else { return true }
+        guard wireFormat == .openAIChatCompletions || wireFormat == .openAIResponses else { return true }
         let lower = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let baseName = lower.split(separator: "/").last.map(String.init) ?? lower
         // OpenAI o-series reasoning endpoints reject custom temperature values.

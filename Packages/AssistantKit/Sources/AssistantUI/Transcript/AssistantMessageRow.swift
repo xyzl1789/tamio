@@ -16,6 +16,12 @@
 import AssistantKit
 import SwiftUI
 
+#if os(macOS)
+import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
+
 // MARK: - User Message Row
 
 public struct AssistantUserMessageRow: View {
@@ -94,11 +100,13 @@ public struct AssistantUserMessageRow: View {
                     HStack(spacing: 4) {
                         subtleActionButton(String(localized: "Copy", bundle: .module), systemImage: "doc.on.doc") {
                             AssistantPasteboard.copy(message.trimmedText)
+                            AssistantHaptics.play(.success, strength: assistant.hapticStrength)
                         }
                         subtleActionButton(String(localized: "Edit", bundle: .module), systemImage: "pencil") {
                             triggerEdit()
                         }
                         subtleActionButton(String(localized: "Retry", bundle: .module), systemImage: "arrow.clockwise") {
+                            AssistantHaptics.play(.lightTap, strength: assistant.hapticStrength)
                             session.retry(from: message.id)
                         }
                     }
@@ -147,6 +155,7 @@ public struct AssistantUserMessageRow: View {
     private var contextMenuContent: some View {
         Button {
             AssistantPasteboard.copy(message.trimmedText)
+            AssistantHaptics.play(.success, strength: assistant.hapticStrength)
         } label: {
             Label(String(localized: "Copy", bundle: .module), systemImage: "doc.on.doc")
         }
@@ -157,6 +166,7 @@ public struct AssistantUserMessageRow: View {
             }
 
             Button {
+                AssistantHaptics.play(.lightTap, strength: assistant.hapticStrength)
                 session.retry(from: message.id)
             } label: {
                 Label(String(localized: "Retry From Here", bundle: .module), systemImage: "arrow.clockwise")
@@ -263,6 +273,8 @@ public struct AssistantAssistantMessageRow: View {
 
     @State private var isHovered = false
     @State private var copied = false
+    @State private var showPreviousVersions = false
+    @State private var previewAttachment: AssistantAttachment?
 
     public init(
         message: AssistantChatMessage,
@@ -301,13 +313,19 @@ public struct AssistantAssistantMessageRow: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            AssistantMarkdownView(
-                message.trimmedText,
-                streamIdentity: message.id,
-                isStreaming: isStreaming || isRewriting,
-                compact: compact,
-                codeActions: codeActions
-            )
+            if !message.trimmedText.isEmpty && !message.isPlaceholderText {
+                AssistantMarkdownView(
+                    message.trimmedText,
+                    streamIdentity: message.id,
+                    isStreaming: isStreaming || isRewriting,
+                    compact: compact,
+                    codeActions: codeActions
+                )
+            }
+
+            if !message.attachments.isEmpty {
+                assistantAttachmentsBlock
+            }
 
             if !isStreaming && !isRewriting {
                 footerRow
@@ -390,6 +408,81 @@ public struct AssistantAssistantMessageRow: View {
                 }
             }
         }
+        .sheet(isPresented: $showPreviousVersions) {
+            AssistantPreviousVersionsSheetView(
+                versions: message.previousVersions,
+                compact: compact
+            ) { versionID in
+                session.restorePreviousVersion(id: versionID, for: message.id)
+            }
+        }
+        .sheet(item: $previewAttachment) { attachment in
+            AttachmentPreviewSheet(attachment: attachment)
+        }
+    }
+
+    @ViewBuilder
+    private var assistantAttachmentsBlock: some View {
+        let imageAttachments = message.attachments.filter {
+            $0.kind == .image && ($0.imageData != nil || $0.previewImageData != nil)
+        }
+        let otherAttachments = message.attachments.filter { att in
+            !imageAttachments.contains(where: { $0.id == att.id })
+        }
+
+        if !imageAttachments.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(imageAttachments) { att in
+                    if let data = att.imageData ?? att.previewImageData,
+                       let image = platformImage(from: data)
+                    {
+                        Button {
+                            previewAttachment = att
+                        } label: {
+                            image
+                                .resizable()
+                                .scaledToFit()
+                                .frame(maxWidth: compact ? 280 : 380, maxHeight: compact ? 240 : 320, alignment: .leading)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button {
+                                previewAttachment = att
+                            } label: {
+                                Label(String(localized: "View Full Size", bundle: .module), systemImage: "arrow.up.left.and.arrow.down.right")
+                            }
+                            Button {
+                                AssistantPasteboard.copyImage(data)
+                                AssistantHaptics.play(.success, strength: assistant.hapticStrength)
+                            } label: {
+                                Label(String(localized: "Copy Image", bundle: .module), systemImage: "doc.on.doc")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if !otherAttachments.isEmpty {
+            MessageAttachmentsView(attachments: otherAttachments)
+        }
+    }
+
+    private func platformImage(from data: Data) -> Image? {
+        #if os(macOS)
+        guard let nsImage = NSImage(data: data) else { return nil }
+        return Image(nsImage: nsImage)
+        #elseif canImport(UIKit)
+        guard let uiImage = UIImage(data: data) else { return nil }
+        return Image(uiImage: uiImage)
+        #else
+        return nil
+        #endif
     }
 
     @ViewBuilder
@@ -400,6 +493,32 @@ public struct AssistantAssistantMessageRow: View {
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let usage = message.tokenUsage {
+                let summary = usage.compactSummaryText
+                if !summary.isEmpty {
+                    Text(summary)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+            }
+
+            if !message.previousVersions.isEmpty, canMutate {
+                Button {
+                    showPreviousVersions = true
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .font(.system(size: 10, weight: .medium))
+                        Text(String(localized: "Previous versions (\(message.previousVersions.count))", bundle: .module))
+                            .font(.caption2.weight(.medium))
+                            .underline()
+                    }
+                    .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
             }
 
             #if os(macOS)
@@ -424,6 +543,7 @@ public struct AssistantAssistantMessageRow: View {
 
             if canMutate {
                 actionIcon("arrow.clockwise", help: String(localized: "Regenerate", bundle: .module)) {
+                    AssistantHaptics.play(.lightTap, strength: assistant.hapticStrength)
                     session.retry(from: message.id)
                 }
 
@@ -474,6 +594,7 @@ public struct AssistantAssistantMessageRow: View {
 
     private func copyText() {
         AssistantPasteboard.copy(message.trimmedText)
+        AssistantHaptics.play(.success, strength: assistant.hapticStrength)
         withAnimation(.snappy(duration: 0.18)) { copied = true }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.5))
@@ -492,6 +613,7 @@ public struct AssistantAssistantMessageRow: View {
             colorScheme: colorScheme
         ) {
             AssistantPasteboard.copyImage(png)
+            AssistantHaptics.play(.success, strength: assistant.hapticStrength)
             withAnimation(.snappy(duration: 0.18)) { copied = true }
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(1.5))

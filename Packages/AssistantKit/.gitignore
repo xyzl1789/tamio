@@ -4,5 +4,9 @@
 DerivedData/
 xcuserdata/
 *.xcodeproj
+!Examples/AssistantDemo/AssistantDemo.xcodeproj/
 *.xcworkspace
 Package.resolved
+!Examples/AssistantDemo/AssistantDemo.xcodeproj/project.pbxproj
+!Examples/AssistantDemo/AssistantDemo.xcodeproj/xcshareddata/
+!Examples/AssistantDemo/AssistantDemo.xcodeproj/xcshareddata/**

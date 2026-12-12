@@ -648,7 +648,7 @@ public nonisolated enum AssistantTranscriptBuilder {
                         thinkingDuration: msg.thinkingDuration
                     )
                 }
-                if !prose.isEmpty {
+                if !prose.isEmpty || !msg.attachments.isEmpty {
                     flushSummary()
                     addDateSeparatorIfNeeded(msg.timestamp)
                     entries.append(.assistantMessage(msg, isStreaming: false))
@@ -711,7 +711,8 @@ public nonisolated enum AssistantTranscriptBuilder {
         showsInlineSteps: Bool,
         operationToolNames: Set<String> = [],
         streamingMessageID: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
-        streamingTimestamp: Date? = nil
+        streamingTimestamp: Date? = nil,
+        streamAttachments: [AssistantAttachment] = []
     ) -> [AssistantTranscriptEntry] {
         var tail: [AssistantTranscriptEntry] = []
         var latestDay = settled.latestDay
@@ -735,7 +736,7 @@ public nonisolated enum AssistantTranscriptBuilder {
                 ? nil
                 : .thought(id: "thought.live", text: trimmedReasoning, duration: streamThinkingDuration)
 
-            let summaryIsRunning = trimmedProse.isEmpty
+            let summaryIsRunning = trimmedProse.isEmpty && streamAttachments.isEmpty
             let activeSummary: AssistantActivitySummary?
             if let existing = settled.trailingSummary {
                 activeSummary = existing.withLiveState(
@@ -761,12 +762,14 @@ public nonisolated enum AssistantTranscriptBuilder {
                 tail.append(.activity(activeSummary))
             }
 
-            if !trimmedProse.isEmpty {
+            if !trimmedProse.isEmpty || !streamAttachments.isEmpty {
                 addDateSeparatorIfNeeded(now)
                 let liveMessage = AssistantChatMessage(
                     id: streamingMessageID,
                     role: .assistant,
                     text: trimmedProse,
+                    isPlaceholderText: trimmedProse.isEmpty,
+                    attachments: streamAttachments,
                     timestamp: now
                 )
                 tail.append(.assistantMessage(liveMessage, isStreaming: true))
@@ -791,7 +794,8 @@ public nonisolated enum AssistantTranscriptBuilder {
         showsInlineSteps: Bool,
         operationToolNames: Set<String> = [],
         streamingMessageID: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
-        streamingTimestamp: Date? = nil
+        streamingTimestamp: Date? = nil,
+        streamAttachments: [AssistantAttachment] = []
     ) -> [AssistantTranscriptEntry] {
         let tail = buildLiveTail(
             from: settled,
@@ -803,7 +807,8 @@ public nonisolated enum AssistantTranscriptBuilder {
             showsInlineSteps: showsInlineSteps,
             operationToolNames: operationToolNames,
             streamingMessageID: streamingMessageID,
-            streamingTimestamp: streamingTimestamp
+            streamingTimestamp: streamingTimestamp,
+            streamAttachments: streamAttachments
         )
         guard !tail.isEmpty else { return settled.entries }
         var entries = settled.entries

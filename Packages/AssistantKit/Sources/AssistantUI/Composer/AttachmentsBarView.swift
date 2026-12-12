@@ -7,6 +7,7 @@
 //
 
 import AssistantKit
+import AVFoundation
 import SwiftUI
 
 #if os(macOS)
@@ -187,6 +188,7 @@ private struct AttachmentChip: View {
 public struct AttachmentPreviewSheet: View {
     @Environment(\.dismiss) private var dismiss
     let attachment: AssistantAttachment
+    @State private var audioPlayer = AudioAttachmentPreviewPlayer()
 
     public init(attachment: AssistantAttachment) {
         self.attachment = attachment
@@ -206,6 +208,8 @@ public struct AttachmentPreviewSheet: View {
                             .frame(maxWidth: 720, maxHeight: 560)
                             .padding(20)
                     }
+                } else if attachment.kind == .audio {
+                    audioPreviewBody
                 } else {
                     ScrollView {
                         Text(attachment.textContent.isEmpty
@@ -239,9 +243,60 @@ public struct AttachmentPreviewSheet: View {
                 }
             }
         }
+        .onDisappear {
+            audioPlayer.stop()
+        }
         #if os(macOS)
         .frame(minWidth: 520, minHeight: 360)
         #endif
+    }
+
+    private var audioPreviewBody: some View {
+        VStack(spacing: 16) {
+            Spacer(minLength: 12)
+            Image(systemName: audioPlayer.isPlaying ? "waveform.circle.fill" : "waveform.circle")
+                .font(.system(size: 52))
+                .foregroundStyle(.tint)
+                .symbolEffect(.pulse, isActive: audioPlayer.isPlaying)
+
+            VStack(spacing: 4) {
+                Text(attachment.name)
+                    .font(.headline)
+                if let subtitle = attachment.subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if let data = attachment.audioData, !data.isEmpty {
+                Button {
+                    audioPlayer.toggle(data: data)
+                } label: {
+                    Label(
+                        audioPlayer.isPlaying
+                            ? String(localized: "Stop", bundle: .module)
+                            : String(localized: "Play Audio", bundle: .module),
+                        systemImage: audioPlayer.isPlaying ? "stop.fill" : "play.fill"
+                    )
+                }
+                .buttonStyle(.borderedProminent)
+            }
+
+            if !attachment.textContent.isEmpty {
+                Divider()
+                ScrollView {
+                    Text(attachment.textContent)
+                        .font(.callout)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 18)
+                }
+            } else {
+                Spacer(minLength: 12)
+            }
+        }
+        .padding(20)
     }
 
     private func platformImage(from data: Data) -> Image? {
@@ -254,5 +309,43 @@ public struct AttachmentPreviewSheet: View {
         #else
         return nil
         #endif
+    }
+}
+
+@MainActor
+@Observable
+private final class AudioAttachmentPreviewPlayer: NSObject, AVAudioPlayerDelegate {
+    var isPlaying = false
+    @ObservationIgnored private var player: AVAudioPlayer?
+
+    func toggle(data: Data) {
+        if isPlaying {
+            stop()
+            return
+        }
+        do {
+            let p = try AVAudioPlayer(data: data)
+            p.delegate = self
+            p.prepareToPlay()
+            if p.play() {
+                player = p
+                isPlaying = true
+            }
+        } catch {
+            stop()
+        }
+    }
+
+    func stop() {
+        player?.stop()
+        player = nil
+        isPlaying = false
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in
+            self.isPlaying = false
+            self.player = nil
+        }
     }
 }

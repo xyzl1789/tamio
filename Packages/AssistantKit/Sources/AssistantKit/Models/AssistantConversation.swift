@@ -58,6 +58,11 @@ public nonisolated struct AssistantConversation: Identifiable, Codable, Equatabl
     public var templateID: UUID?
     public var templateSystemPrompt: String?
     public var templateInheritDefaultPrompt: Bool?
+    /// Snapshot of the base + additional system prompt captured on the first turn so
+    /// later global preference edits never invalidate this conversation's prompt cache.
+    public var frozenSystemPrompt: String?
+    /// Mode under which `frozenSystemPrompt` was captured.
+    public var frozenSystemPromptMode: AssistantInteractionMode?
     /// Extensible host-defined metadata (e.g., workspace/project/server scope).
     public var customMetadata: [String: AssistantJSONValue]
 
@@ -92,6 +97,8 @@ public nonisolated struct AssistantConversation: Identifiable, Codable, Equatabl
         templateID: UUID? = nil,
         templateSystemPrompt: String? = nil,
         templateInheritDefaultPrompt: Bool? = nil,
+        frozenSystemPrompt: String? = nil,
+        frozenSystemPromptMode: AssistantInteractionMode? = nil,
         customMetadata: [String: AssistantJSONValue] = [:]
     ) {
         self.id = id
@@ -116,6 +123,8 @@ public nonisolated struct AssistantConversation: Identifiable, Codable, Equatabl
         self.templateID = templateID
         self.templateSystemPrompt = templateSystemPrompt
         self.templateInheritDefaultPrompt = templateInheritDefaultPrompt
+        self.frozenSystemPrompt = frozenSystemPrompt
+        self.frozenSystemPromptMode = frozenSystemPromptMode
         self.customMetadata = customMetadata
     }
 
@@ -126,6 +135,7 @@ public nonisolated struct AssistantConversation: Identifiable, Codable, Equatabl
         case compactedSummary, compactedUpToMessageID
         case interactionMode, toolsEnabled
         case templateID, templateSystemPrompt, templateInheritDefaultPrompt
+        case frozenSystemPrompt, frozenSystemPromptMode
         case customMetadata
         // Legacy key decoded into `customMetadata["targetScope"]` if present.
         case targetScope
@@ -155,6 +165,8 @@ public nonisolated struct AssistantConversation: Identifiable, Codable, Equatabl
         templateID = try c.decodeIfPresent(UUID.self, forKey: .templateID)
         templateSystemPrompt = try c.decodeIfPresent(String.self, forKey: .templateSystemPrompt)
         templateInheritDefaultPrompt = try c.decodeIfPresent(Bool.self, forKey: .templateInheritDefaultPrompt)
+        frozenSystemPrompt = try c.decodeIfPresent(String.self, forKey: .frozenSystemPrompt)
+        frozenSystemPromptMode = try c.decodeIfPresent(AssistantInteractionMode.self, forKey: .frozenSystemPromptMode)
         var meta = try c.decodeIfPresent([String: AssistantJSONValue].self, forKey: .customMetadata) ?? [:]
         if meta["targetScope"] == nil, let legacyScope = try c.decodeIfPresent(AssistantJSONValue.self, forKey: .targetScope) {
             meta["targetScope"] = legacyScope
@@ -186,6 +198,8 @@ public nonisolated struct AssistantConversation: Identifiable, Codable, Equatabl
         try c.encodeIfPresent(templateID, forKey: .templateID)
         try c.encodeIfPresent(templateSystemPrompt, forKey: .templateSystemPrompt)
         try c.encodeIfPresent(templateInheritDefaultPrompt, forKey: .templateInheritDefaultPrompt)
+        try c.encodeIfPresent(frozenSystemPrompt, forKey: .frozenSystemPrompt)
+        try c.encodeIfPresent(frozenSystemPromptMode, forKey: .frozenSystemPromptMode)
         if !customMetadata.isEmpty {
             try c.encode(customMetadata, forKey: .customMetadata)
         }

@@ -42,11 +42,14 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
     @Binding var attachments: [AssistantAttachment]
     var compact: Bool
     var focusBinding: FocusState<Bool>.Binding?
+    var autoFocusOnAppear: Bool
+    var focusRequestToken: Int
     var zoomNamespace: Namespace.ID?
     let onOpenSkills: (() -> Void)?
     let onTapContext: (() -> Void)?
     let onCustomAttach: (() -> Void)?
     let onDismissKeyboard: (() -> Void)?
+    let onFocusChanged: ((Bool) -> Void)?
     let onSend: ((String, [AssistantAttachment]) -> Void)?
     let leadingSettings: () -> LeadingSettings
     let extraAttachActions: () -> ExtraAttachActions
@@ -62,6 +65,8 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
     @State private var macEditorFocused = false
     @State private var macHasLiveText = false
     #elseif os(iOS)
+    @State private var iosEditorController = IOSComposerEditorController()
+    @State private var iosEditorFocused = false
     @State private var showPhotosPicker = false
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
     #endif
@@ -74,11 +79,14 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
         attachments: Binding<[AssistantAttachment]>,
         compact: Bool = false,
         focusBinding: FocusState<Bool>.Binding? = nil,
+        autoFocusOnAppear: Bool = false,
+        focusRequestToken: Int = 0,
         zoomNamespace: Namespace.ID? = nil,
         onOpenSkills: (() -> Void)? = nil,
         onTapContext: (() -> Void)? = nil,
         onCustomAttach: (() -> Void)? = nil,
         onDismissKeyboard: (() -> Void)? = nil,
+        onFocusChanged: ((Bool) -> Void)? = nil,
         onSend: ((String, [AssistantAttachment]) -> Void)? = nil,
         @ViewBuilder leadingSettings: @escaping () -> LeadingSettings,
         @ViewBuilder extraAttachActions: @escaping () -> ExtraAttachActions
@@ -90,11 +98,14 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
         self._attachments = attachments
         self.compact = compact
         self.focusBinding = focusBinding
+        self.autoFocusOnAppear = autoFocusOnAppear
+        self.focusRequestToken = focusRequestToken
         self.zoomNamespace = zoomNamespace
         self.onOpenSkills = onOpenSkills
         self.onTapContext = onTapContext
         self.onCustomAttach = onCustomAttach
         self.onDismissKeyboard = onDismissKeyboard
+        self.onFocusChanged = onFocusChanged
         self.onSend = onSend
         self.leadingSettings = leadingSettings
         self.extraAttachActions = extraAttachActions
@@ -108,8 +119,12 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
         assistant.hasUnsupportedVisualAttachments(attachments, for: session.conversationID)
     }
 
+    private var hasUnsupportedAudioInput: Bool {
+        assistant.hasUnsupportedAudioAttachments(attachments, for: session.conversationID)
+    }
+
     private var canSend: Bool {
-        guard !hasUnsupportedVisualInput else { return false }
+        guard !hasUnsupportedVisualInput && !hasUnsupportedAudioInput else { return false }
         #if os(macOS)
         return assistant.isReadyToChat && !session.isStreaming && (!trimmedText.isEmpty || macHasLiveText || !attachments.isEmpty)
         #else
@@ -125,13 +140,13 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
         #if os(macOS)
         macEditorFocused || effectiveFocus.wrappedValue
         #else
-        effectiveFocus.wrappedValue
+        iosEditorFocused
         #endif
     }
 
     private var showKeyboardDismissButton: Bool {
         #if os(iOS)
-        return isFocused
+        return iosEditorFocused
         #else
         return false
         #endif
@@ -174,12 +189,12 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
             }
         }
         .animation(.easeInOut(duration: 0.2), value: assistant.toolsChangeHintText)
-        .onDrop(of: [.fileURL, .plainText, .image], isTargeted: $isDropTargeted) { providers in
+        .onDrop(of: [.fileURL, .plainText, .image, .audio], isTargeted: $isDropTargeted) { providers in
             handleDrop(providers: providers)
         }
         .fileImporter(
             isPresented: $showFileImporter,
-            allowedContentTypes: [.text, .sourceCode, .json, .yaml, .xml, .image, .pdf, .log, .plainText, .data],
+            allowedContentTypes: [.text, .sourceCode, .json, .yaml, .xml, .image, .audio, .pdf, .log, .plainText, .data],
             allowsMultipleSelection: true
         ) { result in
             if case let .success(urls) = result {
@@ -235,6 +250,7 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
                     attachments: attachments,
                     zoomNamespace: zoomNamespace
                 ) { id in
+                    AssistantHaptics.play(.lightTap, strength: assistant.hapticStrength)
                     attachments.removeAll { $0.id == id }
                 }
             }
@@ -291,16 +307,36 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
             .padding(.horizontal, compact ? 11 : 14)
             .padding(.top, attachments.isEmpty ? (compact ? 10 : 12) : 4)
             #else
-            TextField(placeholder, text: $text, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(compact ? .subheadline : .body)
-                .lineLimit(1 ... (compact ? 5 : 7))
-                .focused(effectiveFocus)
-                .onSubmit {
-                    submit()
-                }
-                .padding(.horizontal, compact ? 11 : 14)
-                .padding(.top, attachments.isEmpty ? (compact ? 10 : 12) : 4)
+            IOSComposerTextView(
+                text: $text,
+                placeholder: placeholder,
+                compact: compact,
+                hasAttachments: !attachments.isEmpty,
+                maxLines: compact ? 5 : 7,
+                accentColor: theme.accentColor,
+                focusRequestToken: focusRequestToken,
+                autoFocusOnAppear: autoFocusOnAppear,
+                pasteLargeTextAsAttachment: assistant.pasteLargeTextAsAttachment,
+                largeTextPasteThreshold: assistant.largeTextPasteThreshold,
+                controller: iosEditorController,
+                onFocusChanged: { focused in
+                    if iosEditorFocused != focused {
+                        iosEditorFocused = focused
+                    }
+                    let presentingComposerModal = showPhotosPicker || showFileImporter || pendingPDFImport != nil
+                    if focused || !presentingComposerModal {
+                        onFocusChanged?(focused)
+                    }
+                },
+                onPasteImageData: { rawData in
+                    importImageData(rawData, name: String(localized: "Pasted Image", bundle: .module))
+                },
+                onPasteLargeText: { pasted in
+                    attachments.append(AssistantAttachment.makePastedTextAttachment(pasted))
+                },
+                onSubmit: submit
+            )
+            .frame(maxWidth: .infinity, alignment: .leading)
             #endif
 
             if hasUnsupportedVisualInput {
@@ -309,6 +345,21 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.orange)
                     Text(String(localized: "The selected model does not support image inputs. Switch to a vision-capable model or remove the image.", bundle: .module))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, compact ? 11 : 14)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            if hasUnsupportedAudioInput {
+                HStack(spacing: 6) {
+                    Image(systemName: "waveform.slash")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.orange)
+                    Text(String(localized: "The selected model does not support audio inputs. Switch to an audio-capable model or remove the audio attachment.", bundle: .module))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -371,12 +422,17 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
                 onTapContext: onTapContext,
                 showDismissKeyboard: showKeyboardDismissButton,
                 onDismissKeyboard: {
+                    #if os(iOS)
+                    iosEditorController.dismissKeyboard()
+                    iosEditorFocused = false
+                    #endif
                     effectiveFocus.wrappedValue = false
                     onDismissKeyboard?()
                 },
                 showVoiceButton: assistant.configuration.enableVoiceInput,
                 isVoiceRecording: speechController.isRecording,
                 onToggleVoice: {
+                    AssistantHaptics.play(.lightTap, strength: assistant.hapticStrength)
                     speechController.toggle { spoken in
                         if text.isEmpty {
                             text = spoken
@@ -388,7 +444,10 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
                     }
                 },
                 onSend: submit,
-                onStop: { session.stopGenerating() },
+                onStop: {
+                    AssistantHaptics.play(.lightTap, strength: assistant.hapticStrength)
+                    session.stopGenerating()
+                },
                 leadingContent: leadingSettings,
                 extraAttachContent: extraAttachActions
             )
@@ -413,10 +472,15 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
         #if os(iOS)
         if #available(iOS 26.0, *) {
             content()
-                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: radius))
+                .background {
+                    Color.clear
+                        .glassEffect(.regular, in: .rect(cornerRadius: radius))
+                        .allowsHitTesting(false)
+                }
                 .overlay(
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
                         .strokeBorder(approvalBorderColor, lineWidth: hasApproval ? 1.0 : 0.5)
+                        .allowsHitTesting(false)
                 )
         } else {
             content()
@@ -427,6 +491,7 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
                 .overlay(
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
                         .strokeBorder(approvalBorderColor, lineWidth: hasApproval ? 1.0 : 0.5)
+                        .allowsHitTesting(false)
                 )
                 .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.2 : 0.05), radius: 10, y: 3)
         }
@@ -480,7 +545,7 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
     }
 
     private func submit() {
-        guard assistant.isReadyToChat, !session.isStreaming, !hasUnsupportedVisualInput else { return }
+        guard assistant.isReadyToChat, !session.isStreaming, !hasUnsupportedVisualInput, !hasUnsupportedAudioInput else { return }
         if speechController.isRecording {
             speechController.stop(commit: true)
         }
@@ -494,12 +559,17 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
         text = ""
         attachments = []
         #else
-        guard canSend else { return }
-        let messageText = trimmedText
+        let rawText = iosEditorController.commitAndReadText() ?? text
+        let messageText = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !messageText.isEmpty || !attachments.isEmpty else { return }
         let attached = attachments
+        iosEditorController.clearText()
+        iosEditorController.dismissKeyboard()
+        iosEditorFocused = false
         text = ""
         attachments = []
         #endif
+        AssistantHaptics.play(.impact, strength: assistant.hapticStrength)
         if let onSend {
             onSend(messageText, attached)
         } else {
@@ -653,12 +723,22 @@ public nonisolated enum AssistantAttachmentBuilder {
         if ext == "pdf" {
             return buildPDFTextAttachment(from: url)
         }
+        if AssistantAudioProcessor.isAudioURL(url),
+           let audioAttachment = AssistantAudioProcessor.makeAttachment(from: url)
+        {
+            return audioAttachment
+        }
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe), !data.isEmpty else { return nil }
         let name = url.lastPathComponent
         if AssistantImageProcessor.isImageData(data),
            let imageAttachment = buildImageAttachment(from: data, name: name)
         {
             return imageAttachment
+        }
+        if AssistantAudioProcessor.isAudioData(data, fileExtension: ext),
+           let audioAttachment = AssistantAudioProcessor.makeAttachment(from: data, name: name, suggestedExtension: ext)
+        {
+            return audioAttachment
         }
         let maxTextBytes = 256_000
         let clipped = data.count > maxTextBytes ? data.prefix(maxTextBytes) : Data(data)
@@ -794,11 +874,14 @@ public extension UnifiedComposerView where LeadingSettings == EmptyView, ExtraAt
         attachments: Binding<[AssistantAttachment]>,
         compact: Bool = false,
         focusBinding: FocusState<Bool>.Binding? = nil,
+        autoFocusOnAppear: Bool = false,
+        focusRequestToken: Int = 0,
         zoomNamespace: Namespace.ID? = nil,
         onOpenSkills: (() -> Void)? = nil,
         onTapContext: (() -> Void)? = nil,
         onCustomAttach: (() -> Void)? = nil,
         onDismissKeyboard: (() -> Void)? = nil,
+        onFocusChanged: ((Bool) -> Void)? = nil,
         onSend: ((String, [AssistantAttachment]) -> Void)? = nil
     ) {
         self.init(
@@ -809,11 +892,14 @@ public extension UnifiedComposerView where LeadingSettings == EmptyView, ExtraAt
             attachments: attachments,
             compact: compact,
             focusBinding: focusBinding,
+            autoFocusOnAppear: autoFocusOnAppear,
+            focusRequestToken: focusRequestToken,
             zoomNamespace: zoomNamespace,
             onOpenSkills: onOpenSkills,
             onTapContext: onTapContext,
             onCustomAttach: onCustomAttach,
             onDismissKeyboard: onDismissKeyboard,
+            onFocusChanged: onFocusChanged,
             onSend: onSend,
             leadingSettings: { EmptyView() },
             extraAttachActions: { EmptyView() }
@@ -830,11 +916,14 @@ public extension UnifiedComposerView where ExtraAttachActions == EmptyView {
         attachments: Binding<[AssistantAttachment]>,
         compact: Bool = false,
         focusBinding: FocusState<Bool>.Binding? = nil,
+        autoFocusOnAppear: Bool = false,
+        focusRequestToken: Int = 0,
         zoomNamespace: Namespace.ID? = nil,
         onOpenSkills: (() -> Void)? = nil,
         onTapContext: (() -> Void)? = nil,
         onCustomAttach: (() -> Void)? = nil,
         onDismissKeyboard: (() -> Void)? = nil,
+        onFocusChanged: ((Bool) -> Void)? = nil,
         onSend: ((String, [AssistantAttachment]) -> Void)? = nil,
         @ViewBuilder leadingSettings: @escaping () -> LeadingSettings
     ) {
@@ -846,11 +935,14 @@ public extension UnifiedComposerView where ExtraAttachActions == EmptyView {
             attachments: attachments,
             compact: compact,
             focusBinding: focusBinding,
+            autoFocusOnAppear: autoFocusOnAppear,
+            focusRequestToken: focusRequestToken,
             zoomNamespace: zoomNamespace,
             onOpenSkills: onOpenSkills,
             onTapContext: onTapContext,
             onCustomAttach: onCustomAttach,
             onDismissKeyboard: onDismissKeyboard,
+            onFocusChanged: onFocusChanged,
             onSend: onSend,
             leadingSettings: leadingSettings,
             extraAttachActions: { EmptyView() }

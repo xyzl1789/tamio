@@ -108,6 +108,48 @@ public enum TamioAssistantConfig {
                     prompt: String(localized: "Perform a read-only security posture audit covering listening ports, sshd hardening settings, firewall status, and recent auth failures.")
                 ),
             ],
+            builtInTemplates: [
+                AssistantChatTemplate(
+                    id: UUID(uuidString: "B2000000-0000-0000-0000-000000000001")!,
+                    name: String(localized: "Incident Triage"),
+                    icon: "🚨",
+                    systemPrompt: String(
+                        localized: "Act as a calm site-reliability engineer during a live outage. Verify symptoms with read-only commands first, isolate root cause before proposing changes, and separate immediate mitigation from long-term fixes."
+                    ),
+                    inheritDefaultPrompt: true,
+                    isBuiltIn: true
+                ),
+                AssistantChatTemplate(
+                    id: UUID(uuidString: "B2000000-0000-0000-0000-000000000002")!,
+                    name: String(localized: "Linux & Docker Ops"),
+                    icon: "🐳",
+                    systemPrompt: String(
+                        localized: "Focus on systemd units, Docker/Compose stacks, reverse proxies, networking, and disk health. Prefer idempotent, non-destructive diagnostics and clearly flag any service restarts."
+                    ),
+                    inheritDefaultPrompt: true,
+                    isBuiltIn: true
+                ),
+                AssistantChatTemplate(
+                    id: UUID(uuidString: "B2000000-0000-0000-0000-000000000003")!,
+                    name: String(localized: "Security Auditor"),
+                    icon: "🛡️",
+                    systemPrompt: String(
+                        localized: "Perform read-only security hardening reviews covering SSH configuration, listening ports, firewall rules, exposed containers, and suspicious authentication activity. Rank findings by severity."
+                    ),
+                    inheritDefaultPrompt: true,
+                    isBuiltIn: true
+                ),
+                AssistantChatTemplate(
+                    id: UUID(uuidString: "B2000000-0000-0000-0000-000000000004")!,
+                    name: String(localized: "Shell & Config Reviewer"),
+                    icon: "🔍",
+                    systemPrompt: String(
+                        localized: "Review shell scripts, systemd units, nginx/caddy configs, and Dockerfiles for quoting bugs, race conditions, unsafe defaults, and minimal safe diffs."
+                    ),
+                    inheritDefaultPrompt: true,
+                    isBuiltIn: true
+                ),
+            ],
             operationToolNames: sshToolNames,
             privacyFootnote: String(localized: "API keys never leave Tamio's encrypted Keychain. Passwords and SSH private keys are never sent to any AI model.")
         )
@@ -154,13 +196,9 @@ public enum TamioAssistantConfig {
             AssistantPlatformHooks.shared.onExecutingSessionsChanged?(ids)
         }
 
-        #if canImport(FoundationModels)
-        if #available(macOS 26.0, iOS 26.0, *) {
-            manager.setOnDeviceToolsProvider { _ in
-                TamioOnDeviceTools.makeTools()
-            }
-        }
-        #endif
+        // Apple Intelligence (On-Device & PCC) automatically bridges every active
+        // tool in `toolSet` via `AssistantFoundationModelsToolProxy`, preserving
+        // Ask/Agent mode rules, tool-group toggles, inline approvals, and traces.
 
         return manager
     }()

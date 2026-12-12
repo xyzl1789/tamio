@@ -30,7 +30,9 @@ struct TerminalAICopilotSheet: View {
     @State private var inputText = ""
     @State private var pendingAttachments: [AssistantAttachment] = []
     @State private var autoAttachScreenContext = true
+    @State private var showTemplatesSheet = false
     @State private var injectedToast: String?
+    @Namespace private var zoomNamespace
 
     private var session: ConversationSession { assistant.activeSession }
 
@@ -62,6 +64,7 @@ struct TerminalAICopilotSheet: View {
                             assistant: assistant,
                             session: session,
                             compact: true,
+                            zoomNamespace: zoomNamespace,
                             maxReadingWidth: nil,
                             horizontalPadding: 14,
                             bottomPadding: 16,
@@ -108,8 +111,8 @@ struct TerminalAICopilotSheet: View {
                                 }
                             }
                         },
+                        zoomNamespace: zoomNamespace,
                         onSend: { text, attachments in
-                            HapticsPreference.impact()
                             sendPrompt(text, explicitAttachments: attachments)
                         }
                     )
@@ -121,24 +124,15 @@ struct TerminalAICopilotSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if assistant.templateStore.templates.isEmpty {
+                    Menu {
                         Button {
                             assistant.createNewConversation(
                                 targetScope: machine.map { .hosts([$0.id]) } ?? .all
                             )
                         } label: {
-                            Image(systemName: "square.and.pencil")
+                            Label("New Conversation", systemImage: "square.and.pencil")
                         }
-                        .accessibilityLabel("New Conversation")
-                    } else {
-                        Menu {
-                            Button {
-                                assistant.createNewConversation(
-                                    targetScope: machine.map { .hosts([$0.id]) } ?? .all
-                                )
-                            } label: {
-                                Label("New Conversation", systemImage: "square.and.pencil")
-                            }
+                        if !assistant.templateStore.templates.isEmpty {
                             Divider()
                             Section("Templates") {
                                 ForEach(assistant.templateStore.templates) { template in
@@ -152,15 +146,21 @@ struct TerminalAICopilotSheet: View {
                                     }
                                 }
                             }
-                        } label: {
-                            Image(systemName: "square.and.pencil")
-                        } primaryAction: {
-                            assistant.createNewConversation(
-                                targetScope: machine.map { .hosts([$0.id]) } ?? .all
-                            )
                         }
-                        .accessibilityLabel("New Conversation")
+                        Divider()
+                        Button {
+                            showTemplatesSheet = true
+                        } label: {
+                            Label("Manage Templates…", systemImage: "slider.horizontal.3")
+                        }
+                    } label: {
+                        Label("New Conversation", systemImage: "square.and.pencil")
+                    } primaryAction: {
+                        assistant.createNewConversation(
+                            targetScope: machine.map { .hosts([$0.id]) } ?? .all
+                        )
                     }
+                    .accessibilityLabel("New Conversation")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -188,6 +188,16 @@ struct TerminalAICopilotSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+        .sheet(isPresented: $showTemplatesSheet) {
+            AssistantChatTemplatesSheet(assistant: assistant) { template in
+                let conv = assistant.createConversation(from: template)
+                if let machine, machine.isNotPlaceholder() {
+                    assistant.setTargetScope(.hosts([machine.id]), for: conv.id)
+                }
+            }
+            .tamioAssistantTheme()
+        }
+        .tamioAssistantTheme()
     }
 
     private var contextHeaderBar: some View {

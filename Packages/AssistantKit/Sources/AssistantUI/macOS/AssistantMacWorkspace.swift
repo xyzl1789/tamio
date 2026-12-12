@@ -415,6 +415,8 @@ public struct AssistantMacView<
     @State private var searchFocusTrigger: UUID?
     @State private var showProvidersSheet = false
     @State private var showSkillsSheet = false
+    @State private var showTemplatesSheet = false
+    @State private var exportingImageConversation: AssistantConversation?
     @State private var showModelPopover = false
     @State private var showContextPopover = false
     @State private var renamingConversation: AssistantConversation?
@@ -503,6 +505,7 @@ public struct AssistantMacView<
         .task(id: contextRefreshKey) {
             assistant.scheduleContextUsageRefresh(for: activeConversation.id)
         }
+        .assistantHapticStrength(assistant.hapticStrength)
         .onAppear {
             Task { await assistant.providerStore.refreshAppleIntelligenceAvailability() }
         }
@@ -517,6 +520,18 @@ public struct AssistantMacView<
         }
         .sheet(isPresented: $showSkillsSheet) {
             AssistantMacSkillsSheet(assistant: assistant)
+        }
+        .sheet(isPresented: $showTemplatesSheet) {
+            AssistantChatTemplatesSheet(assistant: assistant) { template in
+                createConversation(from: template)
+            }
+        }
+        .sheet(item: $exportingImageConversation) { conv in
+            AssistantConversationExportSheet(
+                title: conv.title,
+                subtitle: assistant.activeModelLabel(for: conv.id),
+                messages: assistant.session(for: conv.id).messages
+            )
         }
         .sheet(item: $renamingConversation) { conv in
             VStack(alignment: .leading, spacing: 14) {
@@ -616,21 +631,11 @@ public struct AssistantMacView<
             .fixedSize()
             .help(String(localized: "Conversation Actions", bundle: .module))
 
-            if assistant.templateStore.templates.isEmpty {
+            Menu {
                 Button(action: createNewConversation) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 26, height: 24)
-                        .background(theme.accentSolid, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    Label(String(localized: "New Conversation", bundle: .module), systemImage: "square.and.pencil")
                 }
-                .buttonStyle(.plain)
-                .help(String(localized: "New Conversation", bundle: .module))
-            } else {
-                Menu {
-                    Button(action: createNewConversation) {
-                        Label(String(localized: "New Conversation", bundle: .module), systemImage: "square.and.pencil")
-                    }
+                if !assistant.templateStore.templates.isEmpty {
                     Divider()
                     Section(String(localized: "Templates", bundle: .module)) {
                         ForEach(assistant.templateStore.templates) { template in
@@ -641,19 +646,25 @@ public struct AssistantMacView<
                             }
                         }
                     }
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 26, height: 24)
-                        .background(theme.accentSolid, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                } primaryAction: {
-                    createNewConversation()
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help(String(localized: "New Conversation", bundle: .module))
+                Divider()
+                Button {
+                    showTemplatesSheet = true
+                } label: {
+                    Label(String(localized: "Manage Templates…", bundle: .module), systemImage: "slider.horizontal.3")
+                }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 26, height: 24)
+                    .background(theme.accentSolid, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            } primaryAction: {
+                createNewConversation()
             }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help(String(localized: "New Conversation", bundle: .module))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -825,9 +836,9 @@ public struct AssistantMacView<
         }
 
         Button {
-            saveConversationAsImage(conv)
+            exportingImageConversation = conv
         } label: {
-            Label(String(localized: "Save Image…", bundle: .module), systemImage: "photo.badge.arrow.down")
+            Label(String(localized: "Export Image…", bundle: .module), systemImage: "photo.badge.arrow.down")
         }
 
         Divider()

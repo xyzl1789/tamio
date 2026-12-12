@@ -31,15 +31,23 @@ struct AssistantView: View {
     @State private var bridge = AssistantAgentBridge.shared
     @State private var disintegration = AssistantDisintegrationController()
 
-    @FocusState private var inputFocused: Bool
+    @State private var inputText = ""
+    @State private var attachments: [AssistantAttachment] = []
+    @State private var isComposerFocused = false
+    @State private var focusRequestToken = 0
 
     @State private var showHistorySheet = false
     @State private var showProvidersSheet = false
     @State private var showSkillsSheet = false
+    @State private var showTemplatesSheet = false
+    @State private var showExportImageSheet = false
     @State private var showModelPicker = false
+    @State private var modelPickerZoomSourceID: String?
+    @State private var pendingOpenProvidersAfterModelPicker = false
     @State private var showScopePicker = false
     @State private var showRenameSheet = false
     @State private var toastMessage: String?
+    @Namespace private var zoomNamespace
 
     private var appleReady: Bool { providerStore.isAppleIntelligenceReady }
     private var pccReady: Bool { providerStore.isPrivateCloudComputeReady }
@@ -130,21 +138,26 @@ struct AssistantView: View {
                 providerSwitcherMenu
             }
 
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    showSkillsSheet = true
-                } label: {
-                    Image(systemName: assistant.pinnedSkillIDs.isEmpty ? "wand.and.stars" : "wand.and.stars.inverse")
-                        .foregroundStyle(assistant.pinnedSkillIDs.isEmpty ? Color.primary : Color.accentColor)
-                }
-                .accessibilityLabel("Ops Skills")
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button {
+                        showSkillsSheet = true
+                    } label: {
+                        Label(
+                            assistant.pinnedSkillIDs.isEmpty
+                                ? String(localized: "Ops Skills")
+                                : String(localized: "Ops Skills (\(assistant.pinnedSkillIDs.count))"),
+                            systemImage: assistant.pinnedSkillIDs.isEmpty ? "wand.and.stars" : "wand.and.stars.inverse"
+                        )
+                    }
 
-                if hasContent {
-                    Menu {
+                    if hasContent {
+                        Divider()
+
                         Button {
                             showRenameSheet = true
                         } label: {
-                            Label("Rename", systemImage: "pencil")
+                            Label("Rename…", systemImage: "pencil")
                         }
 
                         Button {
@@ -155,6 +168,13 @@ struct AssistantView: View {
                                 systemImage: activeConversation.isPinned ? "pin.slash" : "pin"
                             )
                         }
+
+                        Button {
+                            activeSession.compactContextNow()
+                        } label: {
+                            Label("Compact Context", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .disabled(activeSession.isStreaming || activeSession.isCompactingContext)
 
                         Button {
                             assistant.compressConversation(activeConversation.id)
@@ -174,6 +194,13 @@ struct AssistantView: View {
                         }
 
                         Button {
+                            AssistantPasteboard.copy(assistant.exportMarkdown(for: activeConversation.id))
+                            flashToast(String(localized: "Copied as Markdown"))
+                        } label: {
+                            Label("Copy as Markdown", systemImage: "doc.on.doc")
+                        }
+
+                        Button {
                             let msgs = assistant.session(for: activeConversation.id).messages
                             if let png = AssistantConversationCapture.renderPNGData(
                                 title: activeConversation.title,
@@ -183,11 +210,17 @@ struct AssistantView: View {
                                 colorScheme: colorScheme
                             ) {
                                 AssistantPasteboard.copyImage(png)
-                                HapticsPreference.impact()
+                                AssistantHaptics.play(.impact, strength: assistant.hapticStrength)
                                 flashToast(String(localized: "Copied as Image"))
                             }
                         } label: {
                             Label("Copy as Image", systemImage: "photo")
+                        }
+
+                        Button {
+                            showExportImageSheet = true
+                        } label: {
+                            Label("Export Image…", systemImage: "photo.badge.arrow.down")
                         }
 
                         Divider()
@@ -204,26 +237,35 @@ struct AssistantView: View {
                         } label: {
                             Label("Delete Conversation", systemImage: "trash")
                         }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
-                    .accessibilityLabel("Conversation Actions")
-                }
+                    } else {
+                        Divider()
 
-                if assistant.templateStore.templates.isEmpty {
+                        Button {
+                            showTemplatesSheet = true
+                        } label: {
+                            Label("Manage Templates…", systemImage: "slider.horizontal.3")
+                        }
+
+                        Button {
+                            showProvidersSheet = true
+                        } label: {
+                            Label("Manage AI Providers…", systemImage: "cpu")
+                        }
+                    }
+                } label: {
+                    Label("Conversation Actions", systemImage: "ellipsis.circle")
+                }
+                .accessibilityLabel("Conversation Actions")
+            }
+
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
                     Button {
                         assistant.createNewConversation()
                     } label: {
-                        Image(systemName: "square.and.pencil")
+                        Label("New Conversation", systemImage: "square.and.pencil")
                     }
-                    .accessibilityLabel("New Conversation")
-                } else {
-                    Menu {
-                        Button {
-                            assistant.createNewConversation()
-                        } label: {
-                            Label("New Conversation", systemImage: "square.and.pencil")
-                        }
+                    if !assistant.templateStore.templates.isEmpty {
                         Divider()
                         Section("Templates") {
                             ForEach(assistant.templateStore.templates) { template in
@@ -234,38 +276,59 @@ struct AssistantView: View {
                                 }
                             }
                         }
-                    } label: {
-                        Image(systemName: "square.and.pencil")
-                    } primaryAction: {
-                        assistant.createNewConversation()
                     }
-                    .accessibilityLabel("New Conversation")
+                    Divider()
+                    Button {
+                        showTemplatesSheet = true
+                    } label: {
+                        Label("Manage Templates…", systemImage: "slider.horizontal.3")
+                    }
+                } label: {
+                    Label("New Conversation", systemImage: "square.and.pencil")
+                } primaryAction: {
+                    assistant.createNewConversation()
                 }
+                .accessibilityLabel("New Conversation")
             }
         }
         .onAppear {
             bridge.inlineApprovalActive = true
+            inputText = assistant.draftText
+            attachments = assistant.draftAttachments
+            Task { await providerStore.refreshAppleIntelligenceAvailability() }
             if !assistant.mcpService.servers.isEmpty, assistant.mcpService.enabledToolCount == 0 {
                 Task { await assistant.mcpService.refreshAllEnabledServers() }
             }
         }
         .onDisappear {
             bridge.inlineApprovalActive = false
+            assistant.draftText = inputText
+            assistant.draftAttachments = attachments
             assistant.flushDraft()
             assistant.isComposerActive = false
-            inputFocused = false
+            isComposerFocused = false
         }
         .onChange(of: assistant.isComposerActive) { _, active in
-            if active, !inputFocused {
-                Task { @MainActor in
-                    await Task.yield()
-                    inputFocused = true
+            if active {
+                inputText = assistant.draftText
+                attachments = assistant.draftAttachments
+                if !isComposerFocused {
+                    focusRequestToken &+= 1
                 }
             }
         }
-        .onChange(of: inputFocused) { _, focused in
-            if !focused, assistant.isComposerActive {
-                assistant.isComposerActive = false
+        .onChange(of: assistant.activeConversationID) { _, _ in
+            inputText = assistant.draftText
+            attachments = assistant.draftAttachments
+        }
+        .onChange(of: inputText) { _, next in
+            if assistant.draftText != next {
+                assistant.draftText = next
+            }
+        }
+        .onChange(of: attachments) { _, next in
+            if assistant.draftAttachments != next {
+                assistant.draftAttachments = next
             }
         }
         .sheet(isPresented: $showHistorySheet) {
@@ -291,14 +354,29 @@ struct AssistantView: View {
                 )
             }
         }
-        .sheet(isPresented: $showModelPicker) {
+        .sheet(
+            isPresented: $showModelPicker,
+            onDismiss: {
+                modelPickerZoomSourceID = nil
+                if pendingOpenProvidersAfterModelPicker {
+                    pendingOpenProvidersAfterModelPicker = false
+                    showProvidersSheet = true
+                }
+            }
+        ) {
             AssistantIOSModelPickerSheet(
                 assistant: assistant,
                 conversationID: activeConversation.id,
                 onManageProviders: {
+                    pendingOpenProvidersAfterModelPicker = true
                     showModelPicker = false
-                    showProvidersSheet = true
                 }
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .assistantZoomTransitionDestination(
+                id: modelPickerZoomSourceID ?? "welcome-model-pill",
+                in: modelPickerZoomSourceID != nil ? zoomNamespace : nil
             )
             .tamioAssistantTheme()
         }
@@ -316,6 +394,21 @@ struct AssistantView: View {
             AssistantIOSRenameSheet(assistant: assistant, conversation: activeConversation)
                 .tamioAssistantTheme()
         }
+        .sheet(isPresented: $showTemplatesSheet) {
+            AssistantChatTemplatesSheet(assistant: assistant) { template in
+                _ = assistant.createConversation(from: template)
+            }
+            .tamioAssistantTheme()
+        }
+        .sheet(isPresented: $showExportImageSheet) {
+            AssistantConversationExportSheet(
+                title: activeConversation.title,
+                subtitle: assistant.activeModelLabel(for: activeConversation.id),
+                messages: assistant.session(for: activeConversation.id).messages
+            )
+            .tamioAssistantTheme()
+        }
+        .tamioAssistantTheme()
     }
 
     // MARK: - Provider Switcher Menu
@@ -327,15 +420,24 @@ struct AssistantView: View {
             if let active = activeCustomProvider {
                 Section(active.name) {
                     Button {
+                        modelPickerZoomSourceID = nil
                         showModelPicker = true
                     } label: {
                         Label("Switch Model (\(active.model))…", systemImage: "cpu")
                     }
                 }
+            } else if !providerStore.enabledProviders.isEmpty {
+                Button {
+                    modelPickerZoomSourceID = nil
+                    showModelPicker = true
+                } label: {
+                    Label("Switch Model", systemImage: "cpu")
+                }
             }
 
             if appleReady {
                 Button {
+                    AssistantHaptics.play(.selection, strength: assistant.hapticStrength)
                     assistant.setActiveConversationProvider(.appleIntelligence)
                 } label: {
                     Label(
@@ -347,6 +449,7 @@ struct AssistantView: View {
 
             if pccReady {
                 Button {
+                    AssistantHaptics.play(.selection, strength: assistant.hapticStrength)
                     assistant.setActiveConversationProvider(.applePrivateCloudCompute)
                 } label: {
                     Label(
@@ -360,6 +463,7 @@ struct AssistantView: View {
                 Section("AI Providers") {
                     ForEach(providerStore.enabledProviders) { provider in
                         Button {
+                            AssistantHaptics.play(.selection, strength: assistant.hapticStrength)
                             assistant.setActiveConversationProvider(.custom(providerId: provider.id), modelOverride: provider.model)
                         } label: {
                             AIProviderMenuLabel(
@@ -385,6 +489,7 @@ struct AssistantView: View {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
+                    .frame(maxWidth: sizeClass == .compact ? 128 : 220, alignment: .leading)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(.secondary)
@@ -442,7 +547,10 @@ struct AssistantView: View {
     private var chatContent: some View {
         let session = activeSession
         let scopedCount = assistant.resolvedScopedMachines(for: activeConversation.id).count
-        let showExpandedComposer = !usesTabBarAccessoryComposer || assistant.isComposerActive || session.approvalGate.hasPendingRequest
+        let showExpandedComposer = !usesTabBarAccessoryComposer
+            || assistant.isComposerActive
+            || !attachments.isEmpty
+            || session.approvalGate.hasPendingRequest
 
         return VStack(spacing: 0) {
             if !store.machineGroup.machines.isEmpty {
@@ -461,6 +569,7 @@ struct AssistantView: View {
                     assistant: assistant,
                     session: session,
                     compact: false,
+                    zoomNamespace: zoomNamespace,
                     maxReadingWidth: sizeClass == .regular ? 780 : nil,
                     horizontalPadding: 16,
                     bottomPadding: 28,
@@ -470,11 +579,12 @@ struct AssistantView: View {
                             saveSnippet(code: code, language: language)
                         }
                     ),
-                    onRefillComposer: { text, attachments in
+                    onRefillComposer: { text, restored in
+                        inputText = text
                         assistant.draftText = text
-                        assistant.draftAttachments = attachments
+                        attachments = restored
                         assistant.isComposerActive = true
-                        inputFocused = true
+                        focusRequestToken &+= 1
                     }
                 )
                 .assistantDisintegrationTarget(id: activeConversation.id, controller: disintegration)
@@ -489,45 +599,65 @@ struct AssistantView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if showExpandedComposer {
                 VStack(spacing: 6) {
-                    if !usesTabBarAccessoryComposer, !skillStore.enabledSkills.isEmpty, !inputFocused, !session.approvalGate.hasPendingRequest {
+                    if !assistant.inlineActivityStepsEnabled {
+                        AssistantIOSLiveOperationStrip(session: session)
+                    }
+
+                    if !usesTabBarAccessoryComposer,
+                       !skillStore.enabledSkills.isEmpty,
+                       !isComposerFocused,
+                       !session.approvalGate.hasPendingRequest
+                    {
                         pinnedSkillsStrip
                             .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
                     UnifiedComposerView(
                         assistant: assistant,
                         session: session,
-                        text: Binding(
-                            get: { assistant.draftText },
-                            set: { assistant.draftText = $0 }
-                        ),
-                        attachments: Binding(
-                            get: { assistant.draftAttachments },
-                            set: { assistant.draftAttachments = $0 }
-                        ),
+                        text: $inputText,
+                        attachments: $attachments,
                         compact: false,
                         scopeLabel: store.machineGroup.machines.isEmpty ? nil : "\(scopedCount)",
                         isScopeFiltered: assistant.targetScope.isFiltered,
                         onTapScope: store.machineGroup.machines.isEmpty ? nil : { showScopePicker = true },
                         onTapSkills: { showSkillsSheet = true },
-                        externalFocus: $inputFocused,
+                        autoFocusOnAppear: usesTabBarAccessoryComposer && assistant.isComposerActive,
+                        focusRequestToken: focusRequestToken,
+                        zoomNamespace: zoomNamespace,
                         onDismissKeyboard: {
-                            assistant.isComposerActive = false
+                            isComposerFocused = false
+                            if attachments.isEmpty {
+                                assistant.isComposerActive = false
+                            }
                         },
-                        onSend: { text, attachments in
-                            HapticsPreference.impact()
+                        onFocusChanged: { focused in
+                            isComposerFocused = focused
+                            let hasModalSheet = showHistorySheet
+                                || showModelPicker
+                                || showProvidersSheet
+                                || showSkillsSheet
+                                || showTemplatesSheet
+                                || showExportImageSheet
+                                || showScopePicker
+                                || showRenameSheet
+                            if !focused, assistant.isComposerActive, attachments.isEmpty, !hasModalSheet {
+                                assistant.isComposerActive = false
+                            }
+                        },
+                        onSend: { text, attached in
                             assistant.draftText = ""
                             assistant.draftAttachments = []
                             assistant.flushDraft()
-                            inputFocused = false
+                            isComposerFocused = false
                             assistant.isComposerActive = false
-                            session.send(text, attachments: attachments)
+                            session.send(text, attachments: attached)
                         }
                     )
                     .padding(.horizontal, 14)
                     .padding(.top, 4)
                     .padding(.bottom, 10)
                 }
-                .animation(.snappy(duration: 0.2), value: inputFocused)
+                .animation(.snappy(duration: 0.2), value: isComposerFocused)
                 .frame(maxWidth: sizeClass == .regular ? 780 : .infinity)
                 .frame(maxWidth: .infinity)
             }
@@ -681,6 +811,7 @@ struct AssistantView: View {
 
                     if let active = activeCustomProvider {
                         Button {
+                            modelPickerZoomSourceID = "welcome-model-pill"
                             showModelPicker = true
                         } label: {
                             HStack(spacing: 5) {
@@ -695,13 +826,40 @@ struct AssistantView: View {
                             .background(Color.accentColor.opacity(0.11), in: Capsule())
                         }
                         .buttonStyle(.plain)
-                    } else {
-                        Text(String(localized: "Apple Intelligence · On-Device"))
-                            .font(.caption.weight(.medium))
+                        .assistantZoomTransitionSource(id: "welcome-model-pill", in: zoomNamespace)
+                    } else if !providerStore.enabledProviders.isEmpty {
+                        Button {
+                            modelPickerZoomSourceID = "welcome-model-pill"
+                            showModelPicker = true
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(
+                                    effectiveSelection == .applePrivateCloudCompute
+                                        ? String(localized: "Apple Intelligence · PCC")
+                                        : String(localized: "Apple Intelligence · On-Device")
+                                )
+                                .font(.caption.weight(.medium))
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.system(size: 9, weight: .bold))
+                            }
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
+                            .padding(.vertical, 5)
                             .background(Color.primary.opacity(0.06), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .assistantZoomTransitionSource(id: "welcome-model-pill", in: zoomNamespace)
+                    } else {
+                        Text(
+                            effectiveSelection == .applePrivateCloudCompute
+                                ? String(localized: "Apple Intelligence · PCC")
+                                : String(localized: "Apple Intelligence · On-Device")
+                        )
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Color.primary.opacity(0.06), in: Capsule())
                     }
                 }
                 .padding(.top, 18)
@@ -901,6 +1059,7 @@ private struct AssistantTabBarAccessoryModifier: ViewModifier {
                 isEnabled: isEnabled
                     && assistant.isReadyToChat
                     && !assistant.isComposerActive
+                    && assistant.draftAttachments.isEmpty
                     && !assistant.activeSession.approvalGate.hasPendingRequest
             ) {
                 AssistantTabBarAccessoryComposer()
@@ -918,17 +1077,30 @@ private struct AssistantTabBarAccessoryComposer: View {
     private var trimmedDraft: String { assistant.draftText.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var canSend: Bool { !session.isStreaming && !trimmedDraft.isEmpty }
 
+    private var displayPromptText: String {
+        if !trimmedDraft.isEmpty {
+            return trimmedDraft
+        }
+        if session.isStreaming {
+            return session.activeToolStatus ?? String(localized: "Thinking…")
+        }
+        return isInline
+            ? String(localized: "Ask Tamio AI…")
+            : String(localized: "Ask to check metrics, run commands, or manage servers…")
+    }
+
     var body: some View {
         HStack(spacing: 8) {
             Button {
                 assistant.isComposerActive = true
             } label: {
                 HStack(spacing: 6) {
-                    Text(trimmedDraft.isEmpty
-                        ? (isInline ? String(localized: "Ask Tamio AI…") : String(localized: "Ask to check metrics, run commands, or manage servers…"))
-                        : trimmedDraft)
+                    if session.isStreaming {
+                        ProgressView().controlSize(.mini)
+                    }
+                    Text(displayPromptText)
                         .font(.subheadline)
-                        .foregroundStyle(trimmedDraft.isEmpty ? .secondary : .primary)
+                        .foregroundStyle(trimmedDraft.isEmpty && !session.isStreaming ? .secondary : .primary)
                         .lineLimit(1)
                     Spacer(minLength: 0)
                 }

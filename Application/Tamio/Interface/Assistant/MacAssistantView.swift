@@ -32,6 +32,8 @@ struct MacAssistantView: View {
     @State private var searchFocusTrigger: UUID?
     @State private var showProvidersSheet = false
     @State private var showSkillsSheet = false
+    @State private var showTemplatesSheet = false
+    @State private var exportingImageConversation: AssistantConversation?
     @State private var showProviderModelPopover = false
     @State private var showHostScopePopover = false
     @State private var showContextPopover = false
@@ -39,6 +41,7 @@ struct MacAssistantView: View {
     @State private var matchedSearchIDs: Set<UUID>?
     @State private var toastMessage: String?
     @FocusState private var composerFocused: Bool
+    @Namespace private var zoomNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
@@ -86,6 +89,7 @@ struct MacAssistantView: View {
                     matchedSearchIDs: matchedSearchIDs,
                     onNewConversation: createNewConversation,
                     onNewFromTemplate: createConversation(from:),
+                    onManageTemplates: { showTemplatesSheet = true },
                     onRequestRename: { conv in
                         renameTitle = conv.title
                         renameEmoji = conv.icon
@@ -93,7 +97,9 @@ struct MacAssistantView: View {
                     },
                     onExportMarkdown: exportConversationMarkdown,
                     onCopyAsImage: copyConversationAsImage,
-                    onSaveAsImage: saveConversationAsImage
+                    onExportImage: { conv in
+                        exportingImageConversation = conv
+                    }
                 )
                 .frame(width: min(340, max(212, CGFloat(historySidebarWidth))))
                 .padding(.leading, RX.Space.s3)
@@ -218,6 +224,20 @@ struct MacAssistantView: View {
                 showSkillsSheet = false
             }
         }
+        .sheet(isPresented: $showTemplatesSheet) {
+            AssistantChatTemplatesSheet(assistant: assistant) { template in
+                createConversation(from: template)
+            }
+            .tamioAssistantTheme()
+        }
+        .sheet(item: $exportingImageConversation) { conv in
+            AssistantConversationExportSheet(
+                title: conv.title,
+                subtitle: assistant.activeModelLabel(for: conv.id),
+                messages: assistant.session(for: conv.id).messages
+            )
+            .tamioAssistantTheme()
+        }
         .sheet(item: $renamingConversation) { conv in
             SheetScaffold("Rename Conversation") {
                 VStack(alignment: .leading, spacing: 12) {
@@ -243,6 +263,7 @@ struct MacAssistantView: View {
                 .disabled(renameTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
+        .tamioAssistantTheme()
     }
 
     // MARK: - Native Toolbar Items
@@ -400,15 +421,30 @@ struct MacAssistantView: View {
         }
 
         Button {
+            activeSession.compactContextNow()
+        } label: {
+            Label("Compact Context", systemImage: "arrow.triangle.2.circlepath")
+        }
+        .disabled(activeSession.isStreaming || activeSession.isCompactingContext)
+
+        Button {
             assistant.compressConversation(conv.id)
         } label: {
             Label("Compress into New Chat", systemImage: "arrow.down.right.and.arrow.up.left")
         }
+        .disabled(activeSession.isStreaming)
 
         Button {
             exportConversationMarkdown(conv)
         } label: {
             Label("Export Markdown…", systemImage: "square.and.arrow.up")
+        }
+
+        Button {
+            AssistantPasteboard.copy(assistant.exportMarkdown(for: conv.id))
+            flashToast(String(localized: "Copied as Markdown"))
+        } label: {
+            Label("Copy as Markdown", systemImage: "doc.on.doc")
         }
 
         Button {
@@ -418,9 +454,17 @@ struct MacAssistantView: View {
         }
 
         Button {
-            saveConversationAsImage(conv)
+            exportingImageConversation = conv
         } label: {
-            Label("Save Image…", systemImage: "photo.badge.arrow.down")
+            Label("Export Image…", systemImage: "photo.badge.arrow.down")
+        }
+
+        Divider()
+
+        Button {
+            showTemplatesSheet = true
+        } label: {
+            Label("Manage Templates…", systemImage: "slider.horizontal.3")
         }
 
         Divider()
@@ -447,6 +491,7 @@ struct MacAssistantView: View {
                     providerStore: providerStore,
                     skillStore: skillStore,
                     session: activeSession,
+                    zoomNamespace: zoomNamespace,
                     scopedCountLabel: scopedCountLabel,
                     onSelectPrompt: { prompt in
                         activeSession.send(prompt)
@@ -497,6 +542,7 @@ struct MacAssistantView: View {
                 onTapScope: store.machineGroup.machines.isEmpty ? nil : { showHostScopePopover.toggle() },
                 onTapSkills: { showSkillsSheet = true },
                 externalFocus: $composerFocused,
+                zoomNamespace: zoomNamespace,
                 onSend: { text, attachments in
                     assistant.draftText = ""
                     assistant.draftAttachments = []
@@ -646,37 +692,6 @@ struct MacAssistantView: View {
         flashToast(String(localized: "Copied as Image"))
     }
 
-    private func saveConversationAsImage(_ conv: AssistantConversation) {
-        let msgs = assistant.session(for: conv.id).messages
-        guard let png = AssistantConversationCapture.renderPNGData(
-            title: conv.title,
-            subtitle: assistant.activeModelLabel(for: conv.id),
-            messages: msgs,
-            theme: TamioAssistantTheme.theme,
-            colorScheme: colorScheme
-        ) else { return }
-
-        let panel = NSSavePanel()
-        let safeTitle = conv.title
-            .replacingOccurrences(of: "/", with: "-")
-            .replacingOccurrences(of: ":", with: "-")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        panel.nameFieldStringValue = "\(safeTitle.isEmpty ? "Conversation" : safeTitle).png"
-        panel.allowedContentTypes = [.png]
-        panel.canCreateDirectories = true
-        let finish: (NSApplication.ModalResponse) -> Void = { response in
-            guard response == .OK, let url = panel.url else { return }
-            Task.detached(priority: .utility) {
-                try? png.write(to: url, options: .atomic)
-            }
-        }
-        if let window = NSApp.keyWindow ?? Mac.mainWindow {
-            panel.beginSheetModal(for: window, completionHandler: finish)
-        } else {
-            panel.begin(completionHandler: finish)
-        }
-    }
-
     private func exportConversationMarkdown(_ conv: AssistantConversation) {
         let md = assistant.exportMarkdown(for: conv.id)
         let panel = NSSavePanel()
@@ -732,6 +747,7 @@ private struct MacAssistantCanvasBody: View {
     let providerStore: AIProviderStore
     let skillStore: ServerOpsSkillStore
     let session: ConversationSession
+    let zoomNamespace: Namespace.ID
     let scopedCountLabel: String
     let onSelectPrompt: (String) -> Void
     let onTapScope: () -> Void
@@ -772,6 +788,7 @@ private struct MacAssistantCanvasBody: View {
                     assistant: assistant,
                     session: session,
                     compact: false,
+                    zoomNamespace: zoomNamespace,
                     maxReadingWidth: 820,
                     horizontalPadding: 24,
                     bottomPadding: 20,

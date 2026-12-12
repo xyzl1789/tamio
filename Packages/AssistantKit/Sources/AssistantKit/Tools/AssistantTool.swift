@@ -77,14 +77,30 @@ public nonisolated struct AssistantToolOutput: Equatable, Sendable {
     public var text: String
     public var isError: Bool
     public var targets: [String]
+    /// Optional multimodal images returned by a tool (e.g., MCP image blocks or screenshots).
+    public var images: [LLMImageAttachment]
+    /// Optional multimodal audio clips returned by a tool.
+    public var audio: [LLMAudioAttachment]
+    /// Optional source URLs returned by a search/retrieval tool for citation linking (`[^1]`).
+    public var references: [String]
 
     /// Past this many characters output is truncated with an explicit note to the model.
     public static let textLimit = 64 * 1024
 
-    public init(text: String, isError: Bool = false, targets: [String] = []) {
+    public init(
+        text: String,
+        isError: Bool = false,
+        targets: [String] = [],
+        images: [LLMImageAttachment] = [],
+        audio: [LLMAudioAttachment] = [],
+        references: [String] = []
+    ) {
         self.text = text
         self.isError = isError
         self.targets = targets
+        self.images = images
+        self.audio = audio
+        self.references = references
     }
 
     public var truncatedText: String {

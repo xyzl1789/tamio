@@ -150,6 +150,35 @@ public nonisolated enum AssistantComposerSendBehavior: String, Codable, CaseIter
     }
 }
 
+// MARK: - Haptic Feedback Strength
+
+public nonisolated enum AssistantHapticStrength: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
+    case off
+    case light
+    case medium
+    case strong
+
+    public var id: String { rawValue }
+
+    /// Active intensity levels shown in Settings when haptic feedback is enabled.
+    public static let activeCases: [AssistantHapticStrength] = [.light, .medium, .strong]
+
+    public var isEnabled: Bool { self != .off }
+
+    public var localizedTitle: String {
+        switch self {
+        case .off:
+            String(localized: "Off", bundle: .module)
+        case .light:
+            String(localized: "Light", bundle: .module)
+        case .medium:
+            String(localized: "Medium", bundle: .module)
+        case .strong:
+            String(localized: "Strong", bundle: .module)
+        }
+    }
+}
+
 // MARK: - Assistant Configuration
 
 public nonisolated struct AssistantConfiguration: Sendable {
@@ -181,6 +210,7 @@ public nonisolated struct AssistantConfiguration: Sendable {
     public var defaultWelcomePrompts: [AssistantPromptPreset]
     public var builtInTemplates: [AssistantChatTemplate]
     public var defaultComposerSendBehavior: AssistantComposerSendBehavior
+    public var defaultHapticStrength: AssistantHapticStrength
     public var defaultLargeTextPasteThreshold: Int
     public var streamingRequestTimeout: TimeInterval
     /// Opt-in native speech dictation button in the composer (requires host Info.plist usage descriptions).
@@ -217,6 +247,7 @@ public nonisolated struct AssistantConfiguration: Sendable {
         defaultWelcomePrompts: [AssistantPromptPreset] = AssistantPromptPreset.defaultPresets,
         builtInTemplates: [AssistantChatTemplate] = AssistantChatTemplate.defaultTemplates,
         defaultComposerSendBehavior: AssistantComposerSendBehavior = .returnToSend,
+        defaultHapticStrength: AssistantHapticStrength = .medium,
         defaultLargeTextPasteThreshold: Int = 1_000,
         streamingRequestTimeout: TimeInterval = 900,
         enableVoiceInput: Bool = false,
@@ -294,6 +325,7 @@ public nonisolated struct AssistantConfiguration: Sendable {
         self.defaultWelcomePrompts = defaultWelcomePrompts
         self.builtInTemplates = builtInTemplates
         self.defaultComposerSendBehavior = defaultComposerSendBehavior
+        self.defaultHapticStrength = defaultHapticStrength
         self.defaultLargeTextPasteThreshold = max(128, defaultLargeTextPasteThreshold)
         self.streamingRequestTimeout = max(30, streamingRequestTimeout)
         self.enableVoiceInput = enableVoiceInput

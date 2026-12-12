@@ -108,10 +108,15 @@ public struct AssistantTranscriptView: View {
     var onEditToComposer: ((String, [AssistantAttachment]) -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var fallbackZoomNamespace
     @State private var activeTraceSummaryID: String?
     @State private var rawMessageText: String?
     @State private var scrollController = TranscriptScrollController()
     @State private var disintegration = AssistantDisintegrationController()
+
+    private var effectiveZoomNamespace: Namespace.ID {
+        zoomNamespace ?? fallbackZoomNamespace
+    }
 
     public init(
         assistant: AssistantManager,
@@ -149,7 +154,7 @@ public struct AssistantTranscriptView: View {
                         compact: compact,
                         defaultExpandOperations: defaultExpandOperations,
                         codeActions: codeActions,
-                        zoomNamespace: zoomNamespace,
+                        zoomNamespace: effectiveZoomNamespace,
                         disintegration: disintegration,
                         onEditToComposer: onEditToComposer,
                         onOpenTrace: { activeTraceSummaryID = $0 },
@@ -162,7 +167,7 @@ public struct AssistantTranscriptView: View {
                         compact: compact,
                         defaultExpandOperations: defaultExpandOperations,
                         codeActions: codeActions,
-                        zoomNamespace: zoomNamespace,
+                        zoomNamespace: effectiveZoomNamespace,
                         disintegration: disintegration,
                         onEditToComposer: onEditToComposer,
                         onOpenTrace: { activeTraceSummaryID = $0 },
@@ -220,6 +225,10 @@ public struct AssistantTranscriptView: View {
                     session: session,
                     summaryID: summaryID,
                     showsInlineSteps: assistant.inlineActivityStepsEnabled
+                )
+                .assistantZoomTransitionDestination(
+                    id: "trace-\(summaryID)",
+                    in: effectiveZoomNamespace
                 )
             }
         }
@@ -409,6 +418,10 @@ private struct TranscriptEntryRow: View {
                 onRunCommand: codeActions.onRunCommand
             )
             .equatable()
+            .assistantZoomTransitionSource(
+                id: "trace-\(summary.id)",
+                in: zoomNamespace
+            )
 
         case let .assistantMessage(msg, streaming):
             AssistantAssistantMessageRow(

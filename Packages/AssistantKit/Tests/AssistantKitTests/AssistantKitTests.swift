@@ -1078,4 +1078,140 @@ final class AssistantKitTests: XCTestCase {
         )
         XCTAssertTrue(AssistantImageProcessor.isImageData(png))
     }
+
+    func testModelCatalogFilteringPinningAndLegacyProviderDecoding() throws {
+        // Legacy JSON missing `pinnedModels` must decode cleanly.
+        let legacyJSON = """
+        {
+          "id": "prov-legacy",
+          "name": "Legacy OpenRouter",
+          "kind": "openRouter",
+          "baseURL": "https://openrouter.ai/api/v1",
+          "appendV1Suffix": false,
+          "model": "anthropic/claude-sonnet-4",
+          "availableModels": ["anthropic/claude-sonnet-4", "deepseek/deepseek-reasoner"],
+          "isEnabled": true
+        }
+        """
+        let decoded = try JSONDecoder().decode(AIProviderConfig.self, from: Data(legacyJSON.utf8))
+        XCTAssertEqual(decoded.pinnedModels, [])
+        XCTAssertEqual(decoded.resolvedChatEndpointPreview, "https://openrouter.ai/api/v1/chat/completions")
+
+        let anthropicCfg = AIProviderConfig(name: "Claude", kind: .anthropic)
+        XCTAssertEqual(anthropicCfg.resolvedChatEndpointPreview, "https://api.anthropic.com/v1/messages")
+        XCTAssertEqual(AIProviderKind.openAI.category, .cloud)
+        XCTAssertEqual(AIProviderKind.ollama.category, .gatewayAndLocal)
+        XCTAssertEqual(AIProviderKind.openAICompatible.category, .customCompatible)
+
+        // Providers with explicit availableModels must not inject unrelated kind.recommendedModels.
+        let mockOllama = AIProviderConfig(
+            name: "Demo Vision (Mock)",
+            kind: .ollama,
+            model: "demo-vision-pro",
+            availableModels: ["demo-vision-pro", "demo-reasoner-text"]
+        )
+        XCTAssertEqual(mockOllama.mergedModels, ["demo-vision-pro", "demo-reasoner-text"])
+        let emptyOllama = AIProviderConfig(
+            name: "Fresh Ollama",
+            kind: .ollama,
+            model: "qwen2.5:14b",
+            availableModels: []
+        )
+        XCTAssertEqual(emptyOllama.mergedModels, AIProviderKind.ollama.recommendedModels)
+
+        // Vendor detection & display splitting.
+        let claudeInfo = AIModelDisplayInfo(
+            modelID: "anthropic/claude-sonnet-4-6",
+            providerKind: .openRouter,
+            isRecommended: true,
+            isPinned: true
+        )
+        XCTAssertEqual(claudeInfo.shortName, "claude-sonnet-4-6")
+        XCTAssertEqual(claudeInfo.vendorPrefix, "anthropic")
+        XCTAssertEqual(claudeInfo.vendor.key, "anthropic")
+        XCTAssertEqual(claudeInfo.vendor.brandKind, .anthropic)
+        XCTAssertTrue(claudeInfo.capabilities.contains(.visual))
+        XCTAssertTrue(claudeInfo.capabilities.contains(.reasoning))
+        XCTAssertEqual(AIModelVendor.detect(for: "glm-4-plus").key, "zhipu")
+        XCTAssertEqual(AIModelVendor.detect(for: "kimi-k2").key, "moonshot")
+
+        // Partitioned ordering: pinned first, recommended before others, filters & multi-token query.
+        let models = [
+            "x-ai/grok-3",
+            "deepseek/deepseek-reasoner",
+            "openai/gpt-4.1-mini",
+            "anthropic/claude-sonnet-4",
+            "google/gemini-2.5-pro",
+        ]
+        let partitioned = AIModelCatalog.partitioned(
+            models: models,
+            pinnedModels: ["x-ai/grok-3"],
+            recommendedModels: ["anthropic/claude-sonnet-4", "openai/gpt-4.1-mini"],
+            providerKind: .openRouter
+        )
+        XCTAssertEqual(partitioned.pinned.map(\.id), ["x-ai/grok-3"])
+        XCTAssertEqual(partitioned.others.prefix(2).map(\.id), ["anthropic/claude-sonnet-4", "openai/gpt-4.1-mini"])
+
+        let reasoningOnly = AIModelCatalog.partitioned(
+            models: models,
+            pinnedModels: [],
+            recommendedModels: [],
+            providerKind: .openRouter,
+            filter: .reasoning,
+            query: "deepseek r"
+        )
+        XCTAssertEqual(reasoningOnly.all.map(\.id), ["deepseek/deepseek-reasoner"])
+
+        // Store pinning & custom model helpers persist cleanly.
+        let (defaults, suite) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AIProviderStore(storageNamespace: suite, defaults: defaults)
+        try store.addProvider(decoded, apiKey: nil, makeActive: true)
+        store.togglePinnedModel("deepseek/deepseek-reasoner", for: decoded.id)
+        XCTAssertEqual(store.provider(id: decoded.id)?.pinnedModels, ["deepseek/deepseek-reasoner"])
+        store.addCustomModel("openai/gpt-5", for: decoded.id, selectAsDefault: true)
+        XCTAssertEqual(store.provider(id: decoded.id)?.model, "openai/gpt-5")
+        XCTAssertTrue(store.provider(id: decoded.id)?.availableModels.contains("openai/gpt-5") == true)
+        store.togglePinnedModel("deepseek/deepseek-reasoner", for: decoded.id)
+        XCTAssertEqual(store.provider(id: decoded.id)?.pinnedModels, [])
+    }
+
+    func testHapticStrengthPersistenceAndToggleMemory() throws {
+        let (defaults, suite) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("AssistantKitHapticTest-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let config = AssistantConfiguration(
+            storageNamespace: suite,
+            diskDirectoryName: "Haptics",
+            diskDirectoryURL: tempDir
+        )
+
+        let mgr1 = AssistantManager(configuration: config, defaults: defaults)
+        XCTAssertEqual(mgr1.hapticStrength, .medium)
+        XCTAssertTrue(mgr1.hapticsEnabled)
+
+        mgr1.hapticStrength = .strong
+        XCTAssertEqual(mgr1.lastActiveHapticStrength, .strong)
+
+        mgr1.hapticsEnabled = false
+        XCTAssertEqual(mgr1.hapticStrength, .off)
+        XCTAssertFalse(mgr1.hapticsEnabled)
+        XCTAssertEqual(mgr1.lastActiveHapticStrength, .strong)
+
+        // Reload from UserDefaults: off state and remembered intensity both persist.
+        let mgr2 = AssistantManager(configuration: config, defaults: defaults)
+        XCTAssertEqual(mgr2.hapticStrength, .off)
+        XCTAssertFalse(mgr2.hapticsEnabled)
+
+        mgr2.hapticsEnabled = true
+        XCTAssertEqual(mgr2.hapticStrength, .strong)
+        XCTAssertTrue(mgr2.hapticsEnabled)
+
+        mgr2.hapticStrength = .light
+        let mgr3 = AssistantManager(configuration: config, defaults: defaults)
+        XCTAssertEqual(mgr3.hapticStrength, .light)
+    }
 }

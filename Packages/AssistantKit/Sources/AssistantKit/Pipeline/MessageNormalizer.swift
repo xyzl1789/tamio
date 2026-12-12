@@ -35,13 +35,35 @@ public nonisolated enum ConversationContextBuilder {
         return "\(head)\n… [omitted \(omitted) chars from middle] …\n\(tail)"
     }
 
+    public static let contextSectionOpening = "<context>"
+    public static let contextSectionClosing = "</context>"
+
+    /// Formats a user message with a per-turn `<context>` timestamp block so volatile
+    /// timestamps stay out of the system prompt and never invalidate Prompt Caching.
+    public static func formatUserMessage(_ text: String, promptTimestamp: String?) -> String {
+        guard let ts = promptTimestamp?.trimmingCharacters(in: .whitespacesAndNewlines), !ts.isEmpty else {
+            return text
+        }
+        return "\(contextSectionOpening)\nCurrent Time: \(ts)\n\(contextSectionClosing)\n\n\(text)"
+    }
+
+    /// Removes a leading `<context>...</context>` block injected by `formatUserMessage`.
+    public static func strippingContextSection(from text: String) -> String {
+        let closing = contextSectionClosing + "\n\n"
+        guard text.hasPrefix(contextSectionOpening), let end = text.range(of: closing) else {
+            return text
+        }
+        return String(text[end.upperBound...])
+    }
+
     public static func build(
         messages: [AssistantChatMessage],
         baseSystemPrompt: String,
         tools: [LLMToolSchema],
         tokenBudget: Int,
         compactedSummary: String? = nil,
-        compactedUpToMessageID: UUID? = nil
+        compactedUpToMessageID: UUID? = nil,
+        includeUserMessageTimestamps: Bool = true
     ) -> PreparedContext {
         let effectiveBudget = max(4_000, tokenBudget)
 
@@ -92,7 +114,8 @@ public nonisolated enum ConversationContextBuilder {
                 from: activeMessages,
                 recentCutoff: recentCutoff,
                 recentToolCap: tier.recentCap,
-                olderToolCap: tier.olderCap
+                olderToolCap: tier.olderCap,
+                includeUserMessageTimestamps: includeUserMessageTimestamps
             )
             let normalized = normalizeTurns(raw)
             let total = totalTokens(system: effectiveSystemPrompt, turns: normalized)
@@ -160,9 +183,9 @@ public nonisolated enum ConversationContextBuilder {
         for turn in evicted {
             let line: String
             switch turn {
-            case let .user(text, _):
-                line = "user: \(condensedPreview(text, limit: 240))"
-            case let .assistant(text, _, calls):
+            case let .user(text, _, _):
+                line = "user: \(condensedPreview(strippingContextSection(from: text), limit: 240))"
+            case let .assistant(text, _, calls, _):
                 if !text.isEmpty {
                     line = "assistant: \(condensedPreview(text, limit: 260))"
                 } else if !calls.isEmpty {
@@ -205,7 +228,8 @@ public nonisolated enum ConversationContextBuilder {
         from messages: [AssistantChatMessage],
         recentCutoff: Int,
         recentToolCap: Int = 28_000,
-        olderToolCap: Int = 10_000
+        olderToolCap: Int = 10_000,
+        includeUserMessageTimestamps: Bool = true
     ) -> [LLMConversationTurn] {
         var turns: [LLMConversationTurn] = []
         var index = 0
@@ -216,6 +240,7 @@ public nonisolated enum ConversationContextBuilder {
             case .user:
                 var textParts: [String] = []
                 var images: [LLMImageAttachment] = []
+                var audio: [LLMAudioAttachment] = []
                 for attachment in msg.attachments {
                     switch attachment.kind {
                     case .contextSnapshot, .textFile:
@@ -225,15 +250,27 @@ public nonisolated enum ConversationContextBuilder {
                         if let data = attachment.imageData {
                             images.append(LLMImageAttachment(data: data, mimeType: attachment.mimeType ?? "image/png"))
                         }
+                    case .audio:
+                        if let data = attachment.audioData {
+                            let format = attachment.audioFormat
+                                ?? attachment.mimeType.map(AssistantAudioProcessor.formatToken(fromMIMEType:))
+                                ?? "wav"
+                            audio.append(LLMAudioAttachment(data: data, format: format, mimeType: attachment.mimeType))
+                        }
+                        let block = attachment.formattedPromptBlock()
+                        if !block.isEmpty { textParts.append(block) }
                     }
                 }
                 let trimmed = msg.trimmedText
                 if !trimmed.isEmpty {
                     textParts.insert(trimmed, at: 0)
                 }
-                let combinedText = textParts.joined(separator: "\n\n")
-                if !combinedText.isEmpty || !images.isEmpty {
-                    turns.append(.user(text: combinedText, images: images))
+                let rawCombined = textParts.joined(separator: "\n\n")
+                let combinedText = includeUserMessageTimestamps
+                    ? formatUserMessage(rawCombined, promptTimestamp: msg.promptTimestamp)
+                    : rawCombined
+                if !combinedText.isEmpty || !images.isEmpty || !audio.isEmpty {
+                    turns.append(.user(text: combinedText, images: images, audio: audio))
                 }
                 index += 1
 
@@ -244,6 +281,8 @@ public nonisolated enum ConversationContextBuilder {
                 if let groupID = msg.turnGroupID {
                     var groupedCalls: [LLMToolCall] = []
                     var groupedResults: [(id: String, name: String, content: String)] = []
+                    var toolImages: [LLMImageAttachment] = []
+                    var toolAudio: [LLMAudioAttachment] = []
                     var cursor = index + 1
                     while cursor < messages.count,
                           messages[cursor].role == .toolCall,
@@ -251,15 +290,33 @@ public nonisolated enum ConversationContextBuilder {
                           exec.turnGroupID == groupID
                     {
                         let argsJSON = exec.displayArgumentsJSON.isEmpty ? "{}" : exec.displayArgumentsJSON
-                        groupedCalls.append(LLMToolCall(id: exec.callID, name: exec.toolName, argumentsJSON: argsJSON))
+                        groupedCalls.append(
+                            LLMToolCall(
+                                id: exec.callID,
+                                name: exec.toolName,
+                                argumentsJSON: argsJSON,
+                                extraFields: exec.extraFields
+                            )
+                        )
                         let cap = cursor >= recentCutoff ? recentToolCap : olderToolCap
                         groupedResults.append((exec.callID, exec.toolName, formattedToolOutput(exec, maxChars: cap)))
+                        collectMultimodalAttachments(from: messages[cursor].attachments, images: &toolImages, audio: &toolAudio)
                         cursor += 1
                     }
                     if !groupedCalls.isEmpty {
-                        turns.append(.assistant(text: prose, reasoning: reasoning, toolCalls: groupedCalls))
+                        turns.append(
+                            .assistant(
+                                text: prose,
+                                reasoning: reasoning,
+                                toolCalls: groupedCalls,
+                                thinkingSignature: msg.thinkingSignature
+                            )
+                        )
                         for res in groupedResults {
                             turns.append(.toolResult(toolCallId: res.id, name: res.name, content: res.content))
+                        }
+                        if !toolImages.isEmpty || !toolAudio.isEmpty {
+                            turns.append(.user(text: "[Attachments returned by tool]", images: toolImages, audio: toolAudio))
                         }
                         index = cursor
                         continue
@@ -267,9 +324,9 @@ public nonisolated enum ConversationContextBuilder {
                 }
 
                 if !prose.isEmpty {
-                    turns.append(.assistant(text: prose, reasoning: reasoning, toolCalls: []))
+                    turns.append(.assistant(text: prose, reasoning: reasoning, toolCalls: [], thinkingSignature: msg.thinkingSignature))
                 } else if !reasoning.isEmpty {
-                    turns.append(.assistant(text: ".", reasoning: reasoning, toolCalls: []))
+                    turns.append(.assistant(text: ".", reasoning: reasoning, toolCalls: [], thinkingSignature: msg.thinkingSignature))
                 }
                 index += 1
 
@@ -281,6 +338,8 @@ public nonisolated enum ConversationContextBuilder {
                 if let groupID = exec.turnGroupID {
                     var groupedCalls: [LLMToolCall] = []
                     var groupedResults: [(id: String, name: String, content: String)] = []
+                    var toolImages: [LLMImageAttachment] = []
+                    var toolAudio: [LLMAudioAttachment] = []
                     var cursor = index
                     while cursor < messages.count,
                           messages[cursor].role == .toolCall,
@@ -288,14 +347,25 @@ public nonisolated enum ConversationContextBuilder {
                           nextExec.turnGroupID == groupID
                     {
                         let argsJSON = nextExec.displayArgumentsJSON.isEmpty ? "{}" : nextExec.displayArgumentsJSON
-                        groupedCalls.append(LLMToolCall(id: nextExec.callID, name: nextExec.toolName, argumentsJSON: argsJSON))
+                        groupedCalls.append(
+                            LLMToolCall(
+                                id: nextExec.callID,
+                                name: nextExec.toolName,
+                                argumentsJSON: argsJSON,
+                                extraFields: nextExec.extraFields
+                            )
+                        )
                         let cap = cursor >= recentCutoff ? recentToolCap : olderToolCap
                         groupedResults.append((nextExec.callID, nextExec.toolName, formattedToolOutput(nextExec, maxChars: cap)))
+                        collectMultimodalAttachments(from: messages[cursor].attachments, images: &toolImages, audio: &toolAudio)
                         cursor += 1
                     }
                     turns.append(.assistant(text: "", reasoning: "", toolCalls: groupedCalls))
                     for res in groupedResults {
                         turns.append(.toolResult(toolCallId: res.id, name: res.name, content: res.content))
+                    }
+                    if !toolImages.isEmpty || !toolAudio.isEmpty {
+                        turns.append(.user(text: "[Attachments returned by tool]", images: toolImages, audio: toolAudio))
                     }
                     index = cursor
                     continue
@@ -304,7 +374,8 @@ public nonisolated enum ConversationContextBuilder {
                 let call = LLMToolCall(
                     id: exec.callID,
                     name: exec.toolName,
-                    argumentsJSON: exec.displayArgumentsJSON.isEmpty ? "{}" : exec.displayArgumentsJSON
+                    argumentsJSON: exec.displayArgumentsJSON.isEmpty ? "{}" : exec.displayArgumentsJSON,
+                    extraFields: exec.extraFields
                 )
                 turns.append(.assistant(text: "", reasoning: "", toolCalls: [call]))
                 let cap = index >= recentCutoff ? recentToolCap : olderToolCap
@@ -313,6 +384,12 @@ public nonisolated enum ConversationContextBuilder {
                     name: exec.toolName,
                     content: formattedToolOutput(exec, maxChars: cap)
                 ))
+                var singleImages: [LLMImageAttachment] = []
+                var singleAudio: [LLMAudioAttachment] = []
+                collectMultimodalAttachments(from: msg.attachments, images: &singleImages, audio: &singleAudio)
+                if !singleImages.isEmpty || !singleAudio.isEmpty {
+                    turns.append(.user(text: "[Attachments returned by tool]", images: singleImages, audio: singleAudio))
+                }
                 index += 1
 
             case .notice, .error:
@@ -331,16 +408,20 @@ public nonisolated enum ConversationContextBuilder {
         while i < turns.count {
             let turn = turns[i]
             switch turn {
-            case let .user(text, images):
-                if case let .user(prevText, prevImages) = result.last {
+            case let .user(text, images, audio):
+                if case let .user(prevText, prevImages, prevAudio) = result.last {
                     let mergedText = [prevText, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
-                    result[result.count - 1] = .user(text: mergedText, images: prevImages + images)
+                    result[result.count - 1] = .user(
+                        text: mergedText,
+                        images: prevImages + images,
+                        audio: prevAudio + audio
+                    )
                 } else {
                     result.append(turn)
                 }
                 i += 1
 
-            case let .assistant(_, _, calls) where !calls.isEmpty:
+            case let .assistant(_, _, calls, _) where !calls.isEmpty:
                 result.append(turn)
                 i += 1
                 var supplied: [String: LLMConversationTurn] = [:]
@@ -366,6 +447,30 @@ public nonisolated enum ConversationContextBuilder {
         }
 
         return result
+    }
+
+    private static func collectMultimodalAttachments(
+        from attachments: [AssistantAttachment],
+        images: inout [LLMImageAttachment],
+        audio: inout [LLMAudioAttachment]
+    ) {
+        for att in attachments {
+            switch att.kind {
+            case .image:
+                if let data = att.imageData, !data.isEmpty {
+                    images.append(LLMImageAttachment(data: data, mimeType: att.mimeType ?? "image/png"))
+                }
+            case .audio:
+                if let data = att.audioData, !data.isEmpty {
+                    let format = att.audioFormat
+                        ?? att.mimeType.map(AssistantAudioProcessor.formatToken(fromMIMEType:))
+                        ?? "wav"
+                    audio.append(LLMAudioAttachment(data: data, format: format, mimeType: att.mimeType))
+                }
+            case .contextSnapshot, .textFile:
+                break
+            }
+        }
     }
 
     private static func formattedToolOutput(_ exec: AssistantToolExecution, maxChars: Int) -> String {
@@ -449,9 +554,9 @@ public nonisolated enum ConversationContextBuilder {
 
     private static func estimateTurnTokens(_ turn: LLMConversationTurn) -> Int {
         switch turn {
-        case let .user(text, images):
-            return 6 + estimateTokens(text) + images.count * 768
-        case let .assistant(text, _, calls):
+        case let .user(text, images, audio):
+            return 6 + estimateTokens(text) + images.count * 768 + audio.count * 512
+        case let .assistant(text, _, calls, _):
             let callsCost = calls.reduce(0) { $0 + 12 + estimateTokens($1.name) + estimateTokens($1.argumentsJSON) }
             return 6 + estimateTokens(text) + callsCost
         case let .toolResult(_, name, content):

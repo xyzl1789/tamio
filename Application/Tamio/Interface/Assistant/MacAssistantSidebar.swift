@@ -21,10 +21,11 @@ struct MacAssistantSidebar: View {
     let matchedSearchIDs: Set<UUID>?
     let onNewConversation: () -> Void
     let onNewFromTemplate: (AssistantChatTemplate) -> Void
+    let onManageTemplates: () -> Void
     let onRequestRename: (AssistantConversation) -> Void
     let onExportMarkdown: (AssistantConversation) -> Void
     let onCopyAsImage: (AssistantConversation) -> Void
-    let onSaveAsImage: (AssistantConversation) -> Void
+    let onExportImage: (AssistantConversation) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pinnedOnly = false
@@ -134,21 +135,11 @@ struct MacAssistantSidebar: View {
 
             Spacer()
 
-            if assistant.templateStore.templates.isEmpty {
+            Menu {
                 Button(action: onNewConversation) {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.rxInkSecondary)
-                        .frame(width: 26, height: 24)
-                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    Label("New Conversation", systemImage: "square.and.pencil")
                 }
-                .buttonStyle(.plain)
-                .help(String(localized: "New Conversation"))
-            } else {
-                Menu {
-                    Button(action: onNewConversation) {
-                        Label("New Conversation", systemImage: "square.and.pencil")
-                    }
+                if !assistant.templateStore.templates.isEmpty {
                     Divider()
                     Section("Templates") {
                         ForEach(assistant.templateStore.templates) { template in
@@ -159,19 +150,23 @@ struct MacAssistantSidebar: View {
                             }
                         }
                     }
-                } label: {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.rxInkSecondary)
-                        .frame(width: 26, height: 24)
-                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                } primaryAction: {
-                    onNewConversation()
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help(String(localized: "New Conversation"))
+                Divider()
+                Button(action: onManageTemplates) {
+                    Label("Manage Templates…", systemImage: "slider.horizontal.3")
+                }
+            } label: {
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.rxInkSecondary)
+                    .frame(width: 26, height: 24)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            } primaryAction: {
+                onNewConversation()
             }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help(String(localized: "New Conversation"))
         }
         .padding(.horizontal, 12)
         .padding(.top, 12)
@@ -315,9 +310,9 @@ struct MacAssistantSidebar: View {
         }
 
         Button {
-            onSaveAsImage(conv)
+            onExportImage(conv)
         } label: {
-            Label("Save Image…", systemImage: "photo.badge.arrow.down")
+            Label("Export Image…", systemImage: "photo.badge.arrow.down")
         }
 
         Divider()

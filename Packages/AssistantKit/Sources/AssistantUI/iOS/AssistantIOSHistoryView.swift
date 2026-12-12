@@ -72,6 +72,7 @@ public struct AssistantIOSHistoryView<MetadataBadges: View>: View {
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button {
+                        AssistantHaptics.play(.selection, strength: assistant.hapticStrength)
                         assistant.createNewConversation()
                         dismiss()
                     } label: {
@@ -110,6 +111,7 @@ public struct AssistantIOSHistoryView<MetadataBadges: View>: View {
                 Text(String(localized: "This permanently deletes all conversations and message history.", bundle: .module))
             }
         }
+        .assistantHapticStrength(assistant.hapticStrength)
     }
 
     // MARK: - Empty State
@@ -178,6 +180,7 @@ public struct AssistantIOSHistoryView<MetadataBadges: View>: View {
         let isDeleting = disintegration.isDeleting(conv.id)
 
         return Button {
+            AssistantHaptics.play(.selection, strength: assistant.hapticStrength)
             assistant.selectConversation(conv.id)
             dismiss()
         } label: {
@@ -253,6 +256,7 @@ public struct AssistantIOSHistoryView<MetadataBadges: View>: View {
         .listRowBackground(isDeleting ? Color.clear : nil)
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
+                AssistantHaptics.play(.lightTap, strength: assistant.hapticStrength)
                 withAnimation(.snappy(duration: 0.25)) {
                     assistant.togglePin(conv.id)
                 }
@@ -319,6 +323,7 @@ public struct AssistantIOSHistoryView<MetadataBadges: View>: View {
 
                 Button {
                     AssistantPasteboard.copy(assistant.exportMarkdown(for: conv.id))
+                    AssistantHaptics.play(.success, strength: assistant.hapticStrength)
                 } label: {
                     Label(String(localized: "Copy as Markdown", bundle: .module), systemImage: "doc.on.doc")
                 }

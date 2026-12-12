@@ -21,8 +21,10 @@ import Observation
 @MainActor
 private final class OnDeviceAssistantSessionHolder {
     var session: LanguageModelSession
+    let toolFingerprint: [String]
 
-    init(instructions: String, tools: [any FoundationModels.Tool]) {
+    init(instructions: String, tools: [any FoundationModels.Tool], toolFingerprint: [String]) {
+        self.toolFingerprint = toolFingerprint
         self.session = LanguageModelSession(
             model: SystemLanguageModel.default,
             tools: tools,
@@ -36,8 +38,10 @@ private final class OnDeviceAssistantSessionHolder {
 @MainActor
 private final class PrivateCloudComputeAssistantSessionHolder {
     var session: LanguageModelSession
+    let toolFingerprint: [String]
 
-    init(instructions: String, tools: [any FoundationModels.Tool]) {
+    init(instructions: String, tools: [any FoundationModels.Tool], toolFingerprint: [String]) {
+        self.toolFingerprint = toolFingerprint
         self.session = LanguageModelSession(
             model: PrivateCloudComputeLanguageModel(),
             tools: tools,
@@ -79,10 +83,14 @@ public final class AssistantSession {
     public private(set) var streamText = ""
     public private(set) var streamReasoning = ""
     public private(set) var streamThinkingDuration: TimeInterval = 0
+    /// Live preview attachments generated mid-stream (e.g., streaming image generation).
+    public private(set) var streamGeneratedImages: [AssistantAttachment] = []
     public private(set) var isStreaming = false
     public private(set) var activeToolStatus: String?
     public private(set) var didPruneContext = false
     public private(set) var lastEstimatedTokens: Int = 0
+    /// Most recent provider-reported token usage (prompt, completion, cached) in this session.
+    public private(set) var lastTokenUsage: LLMTokenUsage?
     public private(set) var isCompactingContext = false
     public private(set) var canContinueAfterToolLimit = false
     /// Set when the model in read-only Ask mode requests switching to Agent mode.
@@ -91,6 +99,9 @@ public final class AssistantSession {
     public private(set) var rewritingMessageID: UUID?
     /// True while historical messages for this conversation are loading asynchronously from disk.
     public private(set) var isLoadingMessages = false
+    /// Session-scoped 1-based reference URL table used by `AssistantCitationResolver`
+    /// to link `[^1]` / `[^1, 2]` citations returned by search/retrieval tools.
+    public private(set) var linkedReferences: [Int: String] = [:]
 
     /// Stable message ID for the live streaming assistant prose row.
     public let liveStreamMessageID = UUID()
@@ -102,6 +113,18 @@ public final class AssistantSession {
     @ObservationIgnored private var liveStreamStartDate = Date()
     private var onDeviceSessionBox: AnyObject?
     private var onDeviceExchangeCount = 0
+    /// Reply versions captured before a regenerate/retry to carry onto the replacement reply.
+    @ObservationIgnored private var pendingCarriedVersions: [AssistantReplyVersion] = []
+    /// Fires a subtle "Waiting for response…" indicator if streaming stalls > 2.5s without progress.
+    @ObservationIgnored private var streamSilenceTask: Task<Void, Never>?
+    private static let streamSilenceDelay: Duration = .milliseconds(2_500)
+
+    private static let promptTimestampFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "yyyy-MM-dd HH:mm"
+        return df
+    }()
 
     // Cached settled projection to avoid rescanning historical messages on every streaming token.
     @ObservationIgnored internal var messageRevision: Int = 0
@@ -118,18 +141,46 @@ public final class AssistantSession {
         isLoadingMessages: Bool = false
     ) {
         self.conversationID = conversationID
-        self.messages = messages
+        let sanitized = Self.sanitizeInterruptedToolExecutions(messages)
+        self.messages = sanitized.messages
         self.manager = manager
         self.remoteClient = remoteClient
         self.isLoadingMessages = isLoadingMessages
         refreshDerivedMessageState()
+        if sanitized.didChange {
+            persistMessages()
+        }
     }
 
     internal func hydrateMessagesFromDisk(_ loaded: [AssistantChatMessage]) {
         isLoadingMessages = false
         if messages.isEmpty, !loaded.isEmpty {
-            messages = loaded
+            let sanitized = Self.sanitizeInterruptedToolExecutions(loaded)
+            messages = sanitized.messages
+            if sanitized.didChange {
+                persistMessages()
+            }
         }
+    }
+
+    /// Marks any persisted `.toolCall` still stuck in `.running` (e.g. after an app crash)
+    /// as `.failed` so stale spinners never persist across launches.
+    public nonisolated static func sanitizeInterruptedToolExecutions(
+        _ input: [AssistantChatMessage]
+    ) -> (messages: [AssistantChatMessage], didChange: Bool) {
+        var output = input
+        var changed = false
+        for idx in output.indices {
+            if output[idx].role == .toolCall, output[idx].toolExecution?.isRunning == true {
+                output[idx].toolExecution?.status = .failed
+                output[idx].toolExecution?.isError = true
+                if output[idx].toolExecution?.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true {
+                    output[idx].toolExecution?.output = String(localized: "Tool call was interrupted.", bundle: .module)
+                }
+                changed = true
+            }
+        }
+        return (output, changed)
     }
 
     private func refreshDerivedMessageState() {
@@ -155,6 +206,10 @@ public final class AssistantSession {
         }
         if activeOperation != nextActiveOp {
             activeOperation = nextActiveOp
+        }
+        let latestUsage = messages.last(where: { $0.role == .assistant && $0.tokenUsage != nil })?.tokenUsage
+        if lastTokenUsage != latestUsage {
+            lastTokenUsage = latestUsage
         }
     }
 
@@ -197,7 +252,8 @@ public final class AssistantSession {
             showsInlineSteps: showsInlineSteps,
             operationToolNames: opNames,
             streamingMessageID: liveStreamMessageID,
-            streamingTimestamp: liveStreamStartDate
+            streamingTimestamp: liveStreamStartDate,
+            streamAttachments: streamGeneratedImages
         )
     }
 
@@ -214,7 +270,8 @@ public final class AssistantSession {
             showsInlineSteps: showsInlineSteps,
             operationToolNames: opNames,
             streamingMessageID: liveStreamMessageID,
-            streamingTimestamp: liveStreamStartDate
+            streamingTimestamp: liveStreamStartDate,
+            streamAttachments: streamGeneratedImages
         )
     }
 
@@ -238,6 +295,40 @@ public final class AssistantSession {
         return ops.reversed()
     }
 
+    // MARK: - Reference URL Registry (Citations)
+
+    /// Registers a reference URL in this session's citation table (deduplicating identical URLs)
+    /// and returns its 1-based citation index.
+    @discardableResult
+    public func registerReferenceURL(_ urlString: String) -> Int {
+        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let existing = linkedReferences.first(where: { $0.value == trimmed })?.key {
+            return existing
+        }
+        let nextIndex = (linkedReferences.keys.max() ?? 0) + 1
+        linkedReferences[nextIndex] = trimmed
+        return nextIndex
+    }
+
+    /// Registers multiple reference URLs and returns their assigned 1-based citation indices.
+    @discardableResult
+    public func registerReferenceURLs(_ urls: [String]) -> [Int] {
+        urls.compactMap { raw in
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            return registerReferenceURL(trimmed)
+        }
+    }
+
+    public func clearLinkedReferences() {
+        linkedReferences.removeAll()
+    }
+
+    private func resolveCitationsIfNeeded(_ text: String) -> String {
+        guard !text.isEmpty, !linkedReferences.isEmpty else { return text }
+        return AssistantCitationResolver.resolve(in: text, references: linkedReferences)
+    }
+
     // MARK: - Message Mutations
 
     public func send(_ rawText: String, attachments: [AssistantAttachment] = []) {
@@ -247,13 +338,36 @@ public final class AssistantSession {
             text = String(localized: "Attached \(attachments.count) Documents", bundle: .module)
         }
         pendingAgentModeReason = nil
-        appendMessage(AssistantChatMessage(role: .user, text: text, attachments: attachments))
+        pendingCarriedVersions = []
+        manager?.freezeSystemPromptIfNeeded(for: conversationID)
+        let promptTS: String? = (manager?.includeDynamicSystemInfo == true)
+            ? Self.promptTimestampFormatter.string(from: Date())
+            : nil
+        appendMessage(
+            AssistantChatMessage(
+                role: .user,
+                text: text,
+                attachments: attachments,
+                promptTimestamp: promptTS
+            )
+        )
         if let manager, manager.hasUnsupportedVisualAttachments(attachments, for: conversationID) {
             appendMessage(
                 AssistantChatMessage(
                     role: .notice,
                     text: String(
                         localized: "The selected model does not support image inputs. Switch to a vision-capable model to analyze attached images.",
+                        bundle: .module
+                    )
+                )
+            )
+        }
+        if let manager, manager.hasUnsupportedAudioAttachments(attachments, for: conversationID) {
+            appendMessage(
+                AssistantChatMessage(
+                    role: .notice,
+                    text: String(
+                        localized: "The selected model does not support audio inputs. Switch to an audio-capable model to analyze attached audio.",
                         bundle: .module
                     )
                 )
@@ -276,10 +390,11 @@ public final class AssistantSession {
 
     public func regenerateLastReply() {
         guard !isStreaming else { return }
-        while let last = messages.last, last.role != .user {
-            messages.removeLast()
+        guard let userIdx = messages.lastIndex(where: { $0.role == .user }) else { return }
+        pendingCarriedVersions = capturePreviousVersions(afterUserIndex: userIdx, preferredTargetID: nil)
+        if userIdx + 1 < messages.count {
+            messages.removeSubrange((userIdx + 1)...)
         }
-        guard messages.last?.role == .user else { return }
         onDeviceSessionBox = nil
         persistMessages()
         startInference()
@@ -290,6 +405,7 @@ public final class AssistantSession {
               let targetIdx = messages.firstIndex(where: { $0.id == messageID }),
               let userIdx = messages[...targetIdx].lastIndex(where: { $0.role == .user })
         else { return }
+        pendingCarriedVersions = capturePreviousVersions(afterUserIndex: userIdx, preferredTargetID: messageID)
         if userIdx + 1 < messages.count {
             messages.removeSubrange((userIdx + 1)...)
         }
@@ -297,6 +413,83 @@ public final class AssistantSession {
         onDeviceSessionBox = nil
         persistMessages()
         startInference()
+    }
+
+    /// Restores a previously saved version of an assistant reply, archiving the current
+    /// version into `previousVersions` so switching is always non-destructive.
+    public func restorePreviousVersion(id versionID: UUID, for messageID: UUID) {
+        guard !isStreaming,
+              let idx = messages.firstIndex(where: { $0.id == messageID && $0.role == .assistant }),
+              let verIdx = messages[idx].previousVersions.firstIndex(where: { $0.id == versionID })
+        else { return }
+
+        var versions = messages[idx].previousVersions
+        let selected = versions.remove(at: verIdx)
+        if let currentSnapshot = makeReplyVersion(from: messages[idx]) {
+            versions.insert(currentSnapshot, at: 0)
+        }
+
+        messages[idx].text = selected.text
+        messages[idx].reasoning = selected.reasoning
+        messages[idx].thinkingDuration = selected.thinkingDuration
+        messages[idx].thinkingSignature = selected.thinkingSignature
+        messages[idx].isPlaceholderText = false
+        if let model = selected.modelLabel {
+            messages[idx].modelLabel = model
+        }
+        messages[idx].tokenUsage = selected.tokenUsage
+        messages[idx].timestamp = selected.createdAt
+        messages[idx].previousVersions = AssistantReplyVersion.normalized(versions)
+
+        onDeviceSessionBox = nil
+        persistMessages()
+    }
+
+    private func makeReplyVersion(from message: AssistantChatMessage) -> AssistantReplyVersion? {
+        guard message.role == .assistant,
+              !message.isPlaceholderText,
+              !message.trimmedText.isEmpty
+        else { return nil }
+        return AssistantReplyVersion(
+            text: message.text,
+            reasoning: message.reasoning,
+            thinkingDuration: message.thinkingDuration,
+            thinkingSignature: message.thinkingSignature,
+            modelLabel: message.modelLabel,
+            tokenUsage: message.tokenUsage,
+            createdAt: message.timestamp
+        )
+    }
+
+    private func capturePreviousVersions(afterUserIndex userIdx: Int, preferredTargetID: UUID?) -> [AssistantReplyVersion] {
+        var replaced: AssistantChatMessage?
+        if let preferredTargetID,
+           let triggered = messages.first(where: { $0.id == preferredTargetID && $0.role == .assistant })
+        {
+            replaced = triggered
+        } else if userIdx + 1 < messages.count {
+            for msg in messages[(userIdx + 1)...] {
+                if msg.role == .user { break }
+                if msg.role == .assistant,
+                   makeReplyVersion(from: msg) != nil || !msg.previousVersions.isEmpty
+                {
+                    replaced = msg
+                }
+            }
+        }
+        guard let replaced else { return [] }
+        var versions = replaced.previousVersions
+        if let current = makeReplyVersion(from: replaced) {
+            versions.insert(current, at: 0)
+        }
+        return AssistantReplyVersion.normalized(versions)
+    }
+
+    private func consumeCarriedVersions() -> [AssistantReplyVersion] {
+        guard !pendingCarriedVersions.isEmpty else { return [] }
+        let carried = pendingCarriedVersions
+        pendingCarriedVersions = []
+        return carried
     }
 
     public func retryAfterError() {
@@ -412,7 +605,23 @@ public final class AssistantSession {
                 )
                 let final = turn.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if let idx = self.messages.firstIndex(where: { $0.id == id }) {
-                    self.messages[idx].text = final.isEmpty ? originalText : final
+                    if !final.isEmpty, final != originalText {
+                        let archived = AssistantReplyVersion(
+                            text: originalText,
+                            reasoning: self.messages[idx].reasoning,
+                            thinkingDuration: self.messages[idx].thinkingDuration,
+                            thinkingSignature: self.messages[idx].thinkingSignature,
+                            modelLabel: self.messages[idx].modelLabel,
+                            createdAt: self.messages[idx].timestamp
+                        )
+                        var updatedVersions = self.messages[idx].previousVersions
+                        updatedVersions.insert(archived, at: 0)
+                        self.messages[idx].previousVersions = AssistantReplyVersion.normalized(updatedVersions)
+                        self.messages[idx].text = final
+                        self.messages[idx].timestamp = Date()
+                    } else {
+                        self.messages[idx].text = originalText
+                    }
                 }
                 self.persistMessages()
             } catch {
@@ -496,6 +705,7 @@ public final class AssistantSession {
         streamText = ""
         streamReasoning = ""
         streamThinkingDuration = 0
+        streamGeneratedImages = []
         thinkingStartInstant = nil
         manager?.markExecuting(conversationID, running: true)
 
@@ -575,6 +785,7 @@ public final class AssistantSession {
         streamText = ""
         streamReasoning = ""
         streamThinkingDuration = 0
+        streamGeneratedImages = []
         thinkingStartInstant = nil
         activeToolStatus = nil
         canContinueAfterToolLimit = false
@@ -592,6 +803,7 @@ public final class AssistantSession {
                 streamText = ""
                 streamReasoning = ""
                 streamThinkingDuration = 0
+                streamGeneratedImages = []
                 thinkingStartInstant = nil
 
                 let baseSystem = manager.buildInstructions(for: conversationID, compactForOnDevice: false)
@@ -637,12 +849,18 @@ public final class AssistantSession {
                 didPruneContext = prepared.didPrune
                 lastEstimatedTokens = prepared.estimatedTokens
 
-                let supportsVisual = manager.activeModelCapabilities(for: conversationID).contains(.visual)
-                let wireTurns: [LLMConversationTurn] = supportsVisual
+                let activeCaps = manager.activeModelCapabilities(for: conversationID)
+                let supportsVisual = activeCaps.contains(.visual)
+                let supportsAudio = activeCaps.contains(.auditory)
+                let wireTurns: [LLMConversationTurn] = (supportsVisual && supportsAudio)
                     ? prepared.turns
                     : prepared.turns.map { turn in
-                        if case let .user(text, _) = turn {
-                            return .user(text: text, images: [])
+                        if case let .user(text, images, audio) = turn {
+                            return .user(
+                                text: text,
+                                images: supportsVisual ? images : [],
+                                audio: supportsAudio ? audio : []
+                            )
                         }
                         return turn
                     }
@@ -655,43 +873,65 @@ public final class AssistantSession {
                     tools: toolSet.schemas
                 )
 
-                let replyText = turn.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let rawReplyText = turn.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let replyText = resolveCitationsIfNeeded(rawReplyText)
                 let replyReasoning = turn.reasoning.trimmingCharacters(in: .whitespacesAndNewlines)
                 let thinkingDuration = finalizeThinkingDuration()
+                let generatedAttachments = Self.makeImageAttachments(
+                    from: turn.generatedImages,
+                    defaultNamePrefix: String(localized: "Generated Image", bundle: .module)
+                )
 
                 if turn.toolCalls.isEmpty {
-                    if !replyText.isEmpty || !replyReasoning.isEmpty {
+                    if !replyText.isEmpty || !replyReasoning.isEmpty || !generatedAttachments.isEmpty {
                         appendMessage(
                             AssistantChatMessage(
                                 role: .assistant,
                                 text: replyText.isEmpty ? "." : replyText,
                                 reasoning: replyReasoning,
                                 thinkingDuration: thinkingDuration,
+                                thinkingSignature: turn.thinkingSignature,
                                 isPlaceholderText: replyText.isEmpty,
-                                modelLabel: config.model
+                                attachments: generatedAttachments,
+                                modelLabel: config.model,
+                                tokenUsage: turn.usage,
+                                previousVersions: replyText.isEmpty ? [] : consumeCarriedVersions()
                             )
                         )
+                    }
+                    if let reportedUsage = turn.usage {
+                        lastTokenUsage = reportedUsage
+                        if reportedUsage.promptTokens > 0 {
+                            lastEstimatedTokens = reportedUsage.promptTokens
+                        }
                     }
                     break
                 }
 
                 let turnGroupID = UUID()
-                if !replyText.isEmpty || !replyReasoning.isEmpty {
+                if !replyText.isEmpty || !replyReasoning.isEmpty || !generatedAttachments.isEmpty {
                     appendMessage(
                         AssistantChatMessage(
                             role: .assistant,
                             text: replyText.isEmpty ? "." : replyText,
                             reasoning: replyReasoning,
                             thinkingDuration: thinkingDuration,
+                            thinkingSignature: turn.thinkingSignature,
                             isPlaceholderText: replyText.isEmpty,
                             turnGroupID: turnGroupID,
-                            modelLabel: config.model
+                            attachments: generatedAttachments,
+                            modelLabel: config.model,
+                            tokenUsage: turn.usage
                         )
                     )
+                }
+                if let reportedUsage = turn.usage {
+                    lastTokenUsage = reportedUsage
                 }
                 streamText = ""
                 streamReasoning = ""
                 streamThinkingDuration = 0
+                streamGeneratedImages = []
 
                 var requestedAgentUpgrade = false
                 for call in turn.toolCalls {
@@ -737,9 +977,15 @@ public final class AssistantSession {
                         messages: wrapPrepared.turns,
                         tools: []
                     ) {
-                        let summaryText = summaryTurn.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let summaryText = resolveCitationsIfNeeded(
+                            summaryTurn.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        )
                         let summaryReasoning = summaryTurn.reasoning.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !summaryText.isEmpty || !summaryReasoning.isEmpty {
+                        let summaryAttachments = Self.makeImageAttachments(
+                            from: summaryTurn.generatedImages,
+                            defaultNamePrefix: String(localized: "Generated Image", bundle: .module)
+                        )
+                        if !summaryText.isEmpty || !summaryReasoning.isEmpty || !summaryAttachments.isEmpty {
                             appendMessage(
                                 AssistantChatMessage(
                                     role: .assistant,
@@ -747,6 +993,7 @@ public final class AssistantSession {
                                     reasoning: summaryReasoning,
                                     thinkingDuration: finalizeThinkingDuration(),
                                     isPlaceholderText: summaryText.isEmpty,
+                                    attachments: summaryAttachments,
                                     modelLabel: config.model
                                 )
                             )
@@ -775,24 +1022,27 @@ public final class AssistantSession {
 
     // MARK: - Live Tool Execution
 
+    @discardableResult
     private func executeToolCall(
         _ call: LLMToolCall,
         using toolSet: AssistantToolSet,
         turnGroupID: UUID
-    ) async {
+    ) async -> String {
         guard let resolved = toolSet.resolve(call) else {
+            let unknownOutput = "No tool named \(call.name) is available. Call one of the provided tools instead."
             let execution = AssistantToolExecution(
                 callID: call.id,
                 toolName: call.name,
                 argumentsJSON: call.argumentsJSON,
                 rawArgumentsJSON: call.argumentsJSON,
                 reason: AssistantToolReason.reason(in: call.argumentsJSON),
-                output: "No tool named \(call.name) is available. Call one of the provided tools instead.",
+                output: unknownOutput,
                 isError: true,
                 status: .failed,
                 targets: [],
                 durationMs: 0,
-                turnGroupID: turnGroupID
+                turnGroupID: turnGroupID,
+                extraFields: call.extraFields
             )
             appendMessage(AssistantChatMessage(
                 role: .toolCall,
@@ -800,7 +1050,7 @@ public final class AssistantSession {
                 turnGroupID: turnGroupID,
                 toolExecution: execution
             ))
-            return
+            return unknownOutput
         }
 
         let tool = resolved.tool
@@ -818,7 +1068,8 @@ public final class AssistantSession {
             status: .running,
             targets: targets,
             durationMs: 0,
-            turnGroupID: turnGroupID
+            turnGroupID: turnGroupID,
+            extraFields: call.extraFields
         )
         appendMessage(AssistantChatMessage(
             id: rowID,
@@ -848,41 +1099,57 @@ public final class AssistantSession {
             let finalText = wasDenied
                 ? "The user denied this call. Do not retry it unless the user asks you to."
                 : output.modelText
+            if !output.references.isEmpty {
+                registerReferenceURLs(output.references)
+            }
+            let toolAttachments = Self.makeToolOutputAttachments(
+                images: output.images,
+                audio: output.audio,
+                toolName: tool.displayName
+            )
             settleToolRow(
                 rowID: rowID,
                 output: finalText,
                 isError: output.isError,
                 status: status,
                 targets: output.targets.isEmpty ? targets : output.targets,
-                durationMs: elapsed
+                durationMs: elapsed,
+                attachments: toolAttachments
             )
+            return finalText
         } catch AssistantToolError.denied {
+            let deniedText = "The user denied this call. Do not retry it unless the user asks you to."
             settleToolRow(
                 rowID: rowID,
-                output: "The user denied this call. Do not retry it unless the user asks you to.",
+                output: deniedText,
                 isError: true,
                 status: .denied,
                 targets: targets,
                 durationMs: elapsedMilliseconds(since: start)
             )
+            return deniedText
         } catch is CancellationError {
+            let cancelText = String(localized: "Cancelled by user.", bundle: .module)
             settleToolRow(
                 rowID: rowID,
-                output: String(localized: "Cancelled by user.", bundle: .module),
+                output: cancelText,
                 isError: true,
                 status: .cancelled,
                 targets: targets,
                 durationMs: elapsedMilliseconds(since: start)
             )
+            return cancelText
         } catch {
+            let failText = "Tool execution failed. Reason: \(error.localizedDescription)"
             settleToolRow(
                 rowID: rowID,
-                output: "Tool execution failed. Reason: \(error.localizedDescription)",
+                output: failText,
                 isError: true,
                 status: .failed,
                 targets: targets,
                 durationMs: elapsedMilliseconds(since: start)
             )
+            return failText
         }
     }
 
@@ -892,7 +1159,8 @@ public final class AssistantSession {
         isError: Bool,
         status: AssistantToolExecutionStatus,
         targets: [String],
-        durationMs: Int
+        durationMs: Int,
+        attachments: [AssistantAttachment] = []
     ) {
         guard let idx = messages.firstIndex(where: { $0.id == rowID }) else { return }
         messages[idx].toolExecution?.output = output
@@ -900,6 +1168,9 @@ public final class AssistantSession {
         messages[idx].toolExecution?.status = status
         messages[idx].toolExecution?.targets = targets
         messages[idx].toolExecution?.durationMs = durationMs
+        if !attachments.isEmpty {
+            messages[idx].attachments = attachments
+        }
         persistMessages()
     }
 
@@ -953,7 +1224,7 @@ public final class AssistantSession {
 
         let reasoningEmitter = BalancedEmitter(duration: 0.24, frequency: 16, adaptiveToLength: true) { @MainActor [weak self] chunk in
             guard let self, self.isStreaming else { return }
-            if self.activeToolStatus != nil { self.activeToolStatus = nil }
+            self.recordStreamProgress()
             if self.thinkingStartInstant == nil {
                 self.thinkingStartInstant = .now
             }
@@ -963,28 +1234,94 @@ public final class AssistantSession {
 
         let textEmitter = BalancedEmitter(duration: 0.28, frequency: 20, adaptiveToLength: true) { @MainActor [weak self] chunk in
             guard let self, self.isStreaming else { return }
-            if self.activeToolStatus != nil { self.activeToolStatus = nil }
+            self.recordStreamProgress()
             if self.thinkingStartInstant != nil {
                 _ = self.finalizeThinkingDuration()
             }
             self.streamText += chunk
         }
 
+        armStreamSilenceTimer()
+        defer { cancelStreamSilenceTimer() }
+
         do {
-            let turn = try await remoteClient.streamCompletion(
-                config: config,
-                apiKey: apiKey,
-                systemPrompt: systemPrompt,
-                messages: messages,
-                tools: tools,
-                onReasoningDelta: { delta in
-                    await reasoningEmitter.add(delta)
-                },
-                onTextDelta: { delta in
-                    await reasoningEmitter.flushAndWait()
-                    await textEmitter.add(delta)
+            let turn: LLMResponseTurn
+            if let backendID = config.customBackendID {
+                guard let customBackend = manager?.backend(id: backendID) else {
+                    throw RemoteLLMError.decodingError(
+                        String(localized: "Custom inference backend '\(backendID)' is not registered.", bundle: .module)
+                    )
                 }
-            )
+                let capabilities = manager?.activeModelCapabilities(for: conversationID)
+                    ?? customBackend.capabilities(for: config.model)
+                let request = AssistantLLMBackendRequest(
+                    providerConfig: config,
+                    model: config.model,
+                    systemPrompt: systemPrompt,
+                    messages: messages,
+                    tools: tools,
+                    maxTokens: config.maxOutputTokens,
+                    temperature: config.temperature,
+                    additionalBodyFields: config.additionalBodyFields,
+                    capabilities: capabilities
+                )
+                let accumulator = BackendStreamAccumulator()
+                try await customBackend.streamCompletion(request: request) { event in
+                    switch event {
+                    case let .reasoningDelta(delta):
+                        await accumulator.appendReasoning(delta)
+                        await reasoningEmitter.add(delta)
+                    case let .textDelta(delta):
+                        await accumulator.appendText(delta)
+                        await reasoningEmitter.flushAndWait()
+                        await textEmitter.add(delta)
+                    case let .toolCall(call):
+                        await accumulator.appendToolCall(call)
+                    case let .imageGenerated(image):
+                        await accumulator.appendImage(image)
+                        let liveAtts = Self.makeImageAttachments(
+                            from: [image],
+                            defaultNamePrefix: String(localized: "Generated Image", bundle: .module)
+                        )
+                        await MainActor.run { [weak self] in
+                            guard let self, self.isStreaming else { return }
+                            self.recordStreamProgress()
+                            self.streamGeneratedImages.append(contentsOf: liveAtts)
+                        }
+                    case let .thinkingSignature(sig):
+                        await accumulator.appendSignature(sig)
+                    case let .usage(usage):
+                        await accumulator.setUsage(usage)
+                    }
+                }
+                turn = await accumulator.buildResponseTurn()
+            } else {
+                turn = try await remoteClient.streamCompletion(
+                    config: config,
+                    apiKey: apiKey,
+                    systemPrompt: systemPrompt,
+                    messages: messages,
+                    tools: tools,
+                    onReasoningDelta: { delta in
+                        await reasoningEmitter.add(delta)
+                    },
+                    onImageGenerated: { image in
+                        let liveAtts = Self.makeImageAttachments(
+                            from: [image],
+                            defaultNamePrefix: String(localized: "Generated Image", bundle: .module)
+                        )
+                        await MainActor.run { [weak self] in
+                            guard let self, self.isStreaming else { return }
+                            self.recordStreamProgress()
+                            self.streamGeneratedImages.append(contentsOf: liveAtts)
+                        }
+                    },
+                    onTextDelta: { delta in
+                        await reasoningEmitter.flushAndWait()
+                        await textEmitter.add(delta)
+                    }
+                )
+            }
             await reasoningEmitter.flushAndWait()
             await textEmitter.flushAndWait()
             return turn
@@ -993,6 +1330,32 @@ public final class AssistantSession {
             await textEmitter.cancel()
             throw error
         }
+    }
+
+    private func recordStreamProgress() {
+        if activeToolStatus != nil {
+            activeToolStatus = nil
+        }
+        armStreamSilenceTimer()
+    }
+
+    private func armStreamSilenceTimer() {
+        streamSilenceTask?.cancel()
+        streamSilenceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.streamSilenceDelay)
+            guard !Task.isCancelled,
+                  let self,
+                  self.isStreaming,
+                  self.activeToolStatus == nil,
+                  !self.approvalGate.hasPendingRequest
+            else { return }
+            self.activeToolStatus = String(localized: "Waiting for response…", bundle: .module)
+        }
+    }
+
+    private func cancelStreamSilenceTimer() {
+        streamSilenceTask?.cancel()
+        streamSilenceTask = nil
     }
 
     private func updateThinkingDuration(wholeSecondsOnly: Bool = false) {
@@ -1043,6 +1406,58 @@ public final class AssistantSession {
 
     // MARK: - On-Device Apple Intelligence (macOS 26+ / iOS 26+)
 
+    #if canImport(FoundationModels)
+    @available(macOS 26.0, iOS 26.0, *)
+    private func resolveBridgedFoundationModelsTools(
+        manager: AssistantManager,
+        toolSet: AssistantToolSet
+    ) -> (tools: [any FoundationModels.Tool], fingerprint: [String]) {
+        let nativeTools = manager.resolveOnDeviceTools(for: conversationID)
+        let nativeNames = Set(nativeTools.map { $0.name.lowercased() })
+        let bridged = AssistantFoundationModelsToolProxy.makeProxies(
+            from: toolSet,
+            excludingNames: nativeNames
+        ) { [weak self] call in
+            try await MainActor.run {
+                guard let self else { throw CancellationError() }
+                if call.name.lowercased() == "request_agent_mode" {
+                    let resolved = toolSet.resolve(call)
+                    let args = (resolved?.arguments ?? AssistantToolArguments(json: call.argumentsJSON)).decodedJSONValue()
+                    let reason = args["reason"]?.string
+                        ?? resolved?.reason
+                        ?? String(localized: "This request needs Agent mode tools or live state inspection.", bundle: .module)
+                    self.pendingAgentModeReason = reason
+                    throw AssistantFoundationModelsBridgeError.agentModeUpgradeRequested(reason: reason)
+                }
+                return ()
+            }
+            guard let self else { throw CancellationError() }
+            let turnGroupID = UUID()
+            let output = await self.executeToolCall(call, using: toolSet, turnGroupID: turnGroupID)
+            await MainActor.run {
+                self.activeToolStatus = nil
+            }
+            return output
+        }
+        let combined = nativeTools + bridged
+        let fingerprint = combined.map(\.name).sorted()
+        return (combined, fingerprint)
+    }
+
+    @available(macOS 26.0, iOS 26.0, *)
+    private static func isAgentModeUpgradeError(_ error: Error) -> Bool {
+        if error is AssistantFoundationModelsBridgeError {
+            return true
+        }
+        if let toolCallError = error as? LanguageModelSession.ToolCallError,
+           toolCallError.underlyingError is AssistantFoundationModelsBridgeError
+        {
+            return true
+        }
+        return false
+    }
+    #endif
+
     private func runAppleIntelligenceTurn() async {
         guard let manager else { return }
         #if canImport(FoundationModels)
@@ -1070,9 +1485,14 @@ public final class AssistantSession {
                 )
             }
 
+            let toolSet = manager.makeToolSet(for: conversationID)
+            let resolvedTools = resolveBridgedFoundationModelsTools(manager: manager, toolSet: toolSet)
+
             do {
                 let holder: OnDeviceAssistantSessionHolder
-                if let existing = onDeviceSessionBox as? OnDeviceAssistantSessionHolder {
+                if let existing = onDeviceSessionBox as? OnDeviceAssistantSessionHolder,
+                   existing.toolFingerprint == resolvedTools.fingerprint
+                {
                     holder = existing
                 } else {
                     var instructions = manager.buildInstructions(for: conversationID, compactForOnDevice: true)
@@ -1081,8 +1501,11 @@ public final class AssistantSession {
                     if !digest.isEmpty {
                         instructions += "\n\n" + digest
                     }
-                    let tools = manager.resolveOnDeviceTools(for: conversationID)
-                    holder = OnDeviceAssistantSessionHolder(instructions: instructions, tools: tools)
+                    holder = OnDeviceAssistantSessionHolder(
+                        instructions: instructions,
+                        tools: resolvedTools.tools,
+                        toolFingerprint: resolvedTools.fingerprint
+                    )
                     onDeviceSessionBox = holder
                 }
 
@@ -1090,17 +1513,20 @@ public final class AssistantSession {
                     try Task.checkCancellation()
                     streamText = snapshot.content
                 }
-                let finalText = streamText.trimmingCharacters(in: .whitespacesAndNewlines)
+                let finalText = resolveCitationsIfNeeded(streamText.trimmingCharacters(in: .whitespacesAndNewlines))
                 appendMessage(
                     AssistantChatMessage(
                         role: .assistant,
                         text: finalText.isEmpty ? String(localized: "(No response)", bundle: .module) : finalText,
-                        modelLabel: String(localized: "Apple Intelligence", bundle: .module)
+                        modelLabel: String(localized: "Apple Intelligence", bundle: .module),
+                        previousVersions: finalText.isEmpty ? [] : consumeCarriedVersions()
                     )
                 )
                 onDeviceExchangeCount += 1
             } catch is CancellationError {
                 // Handled by stopGenerating()
+            } catch where Self.isAgentModeUpgradeError(error) {
+                onDeviceSessionBox = nil
             } catch {
                 preservePartialStreamIfNeeded(modelLabel: String(localized: "Apple Intelligence", bundle: .module))
                 appendMessage(AssistantChatMessage(role: .error, text: error.localizedDescription))
@@ -1131,9 +1557,14 @@ public final class AssistantSession {
             streamReasoning = ""
             manager.markExecuting(conversationID, running: true)
 
+            let toolSet = manager.makeToolSet(for: conversationID)
+            let resolvedTools = resolveBridgedFoundationModelsTools(manager: manager, toolSet: toolSet)
+
             do {
                 let holder: PrivateCloudComputeAssistantSessionHolder
-                if let existing = onDeviceSessionBox as? PrivateCloudComputeAssistantSessionHolder {
+                if let existing = onDeviceSessionBox as? PrivateCloudComputeAssistantSessionHolder,
+                   existing.toolFingerprint == resolvedTools.fingerprint
+                {
                     holder = existing
                 } else {
                     var instructions = manager.buildInstructions(for: conversationID, compactForOnDevice: false)
@@ -1142,8 +1573,11 @@ public final class AssistantSession {
                     if !digest.isEmpty {
                         instructions += "\n\n" + digest
                     }
-                    let tools = manager.resolveOnDeviceTools(for: conversationID)
-                    holder = PrivateCloudComputeAssistantSessionHolder(instructions: instructions, tools: tools)
+                    holder = PrivateCloudComputeAssistantSessionHolder(
+                        instructions: instructions,
+                        tools: resolvedTools.tools,
+                        toolFingerprint: resolvedTools.fingerprint
+                    )
                     onDeviceSessionBox = holder
                 }
 
@@ -1151,16 +1585,19 @@ public final class AssistantSession {
                     try Task.checkCancellation()
                     streamText = snapshot.content
                 }
-                let finalText = streamText.trimmingCharacters(in: .whitespacesAndNewlines)
+                let finalText = resolveCitationsIfNeeded(streamText.trimmingCharacters(in: .whitespacesAndNewlines))
                 appendMessage(
                     AssistantChatMessage(
                         role: .assistant,
                         text: finalText.isEmpty ? String(localized: "(No response)", bundle: .module) : finalText,
-                        modelLabel: String(localized: "Apple Intelligence (PCC)", bundle: .module)
+                        modelLabel: String(localized: "Apple Intelligence (PCC)", bundle: .module),
+                        previousVersions: finalText.isEmpty ? [] : consumeCarriedVersions()
                     )
                 )
             } catch is CancellationError {
                 // Handled by stopGenerating()
+            } catch where Self.isAgentModeUpgradeError(error) {
+                onDeviceSessionBox = nil
             } catch let pccError as PrivateCloudComputeLanguageModel.Error {
                 preservePartialStreamIfNeeded(modelLabel: String(localized: "Apple Intelligence (PCC)", bundle: .module))
                 let friendly: String
@@ -1211,6 +1648,8 @@ public final class AssistantSession {
 
     private func schedulePostActions(using config: AIProviderConfig, apiKey: String?) {
         guard let manager, let conv = manager.conversation(id: conversationID) else { return }
+        // Skip background HTTP title/summary requests when running against a custom/local backend.
+        if config.customBackendID != nil { return }
 
         if conv.shouldAutoRename {
             let sample = messages
@@ -1418,7 +1857,7 @@ public final class AssistantSession {
                 if !msg.trimmedText.isEmpty {
                     lines.append("User: \(msg.trimmedText)")
                 }
-                for att in msg.attachments where att.kind != .image {
+                for att in msg.attachments where att.kind != .image && att.kind != .audio {
                     let preview = ConversationContextBuilder.clipPreservingHeadAndTail(att.textContent, maxChars: 1_200)
                     if !preview.isEmpty {
                         lines.append("[Attachment \(att.name)]:\n\(preview)")
@@ -1446,6 +1885,52 @@ public final class AssistantSession {
 
     // MARK: - Helpers
 
+    private nonisolated static func makeImageAttachments(
+        from images: [LLMImageAttachment],
+        defaultNamePrefix: String
+    ) -> [AssistantAttachment] {
+        guard !images.isEmpty else { return [] }
+        return images.enumerated().map { idx, img in
+            let ext = img.mimeType.lowercased().contains("jpeg") || img.mimeType.lowercased().contains("jpg")
+                ? "jpg"
+                : (img.mimeType.lowercased().contains("webp") ? "webp" : "png")
+            let name = images.count > 1 ? "\(defaultNamePrefix) \(idx + 1).\(ext)" : "\(defaultNamePrefix).\(ext)"
+            let preview = AssistantImageProcessor.previewData(for: img.data)
+            let sizeText = ByteCountFormatter.string(fromByteCount: Int64(img.data.count), countStyle: .file)
+            return AssistantAttachment(
+                kind: .image,
+                name: name,
+                imageData: img.data,
+                previewImageData: preview,
+                mimeType: img.mimeType,
+                subtitle: sizeText
+            )
+        }
+    }
+
+    private nonisolated static func makeToolOutputAttachments(
+        images: [LLMImageAttachment],
+        audio: [LLMAudioAttachment],
+        toolName: String
+    ) -> [AssistantAttachment] {
+        var built = makeImageAttachments(from: images, defaultNamePrefix: "\(toolName) Image")
+        for (idx, clip) in audio.enumerated() {
+            let name = audio.count > 1 ? "\(toolName) Audio \(idx + 1).\(clip.format)" : "\(toolName) Audio.\(clip.format)"
+            let sizeText = ByteCountFormatter.string(fromByteCount: Int64(clip.data.count), countStyle: .file)
+            built.append(
+                AssistantAttachment(
+                    kind: .audio,
+                    name: name,
+                    audioData: clip.data,
+                    audioFormat: clip.format,
+                    mimeType: clip.mimeType,
+                    subtitle: "\(clip.format.uppercased()) · \(sizeText)"
+                )
+            )
+        }
+        return built
+    }
+
     private func appendMessage(_ message: AssistantChatMessage) {
         messages.append(message)
         persistMessages()
@@ -1456,13 +1941,43 @@ public final class AssistantSession {
     }
 
     private func finishStreamingState() {
+        cancelStreamSilenceTimer()
         activeToolStatus = nil
         streamText = ""
         streamReasoning = ""
         streamThinkingDuration = 0
+        streamGeneratedImages = []
         thinkingStartInstant = nil
         isStreaming = false
         activeTask = nil
+        pendingCarriedVersions = []
         manager?.markExecuting(conversationID, running: false)
+    }
+}
+
+private actor BackendStreamAccumulator {
+    private var fullText = ""
+    private var fullReasoning = ""
+    private var toolCalls: [LLMToolCall] = []
+    private var generatedImages: [LLMImageAttachment] = []
+    private var thinkingSignature = ""
+    private var usage: LLMTokenUsage?
+
+    func appendReasoning(_ delta: String) { fullReasoning += delta }
+    func appendText(_ delta: String) { fullText += delta }
+    func appendToolCall(_ call: LLMToolCall) { toolCalls.append(call) }
+    func appendImage(_ image: LLMImageAttachment) { generatedImages.append(image) }
+    func appendSignature(_ sig: String) { thinkingSignature += sig }
+    func setUsage(_ usage: LLMTokenUsage) { self.usage = usage }
+
+    func buildResponseTurn() -> LLMResponseTurn {
+        LLMResponseTurn(
+            text: fullText,
+            reasoning: fullReasoning,
+            toolCalls: toolCalls,
+            thinkingSignature: thinkingSignature.isEmpty ? nil : thinkingSignature,
+            usage: usage,
+            generatedImages: generatedImages
+        )
     }
 }

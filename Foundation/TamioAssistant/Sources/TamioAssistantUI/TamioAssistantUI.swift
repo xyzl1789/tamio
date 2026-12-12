@@ -23,9 +23,19 @@ public enum TamioAssistantTheme {
     }
 }
 
+private struct TamioAssistantThemeModifier: ViewModifier {
+    @State private var assistant = ServerAssistant.shared
+
+    func body(content: Content) -> some View {
+        content
+            .assistantTheme(TamioAssistantTheme.theme)
+            .assistantHapticStrength(assistant.hapticStrength)
+    }
+}
+
 public extension View {
     func tamioAssistantTheme() -> some View {
-        assistantTheme(TamioAssistantTheme.theme)
+        modifier(TamioAssistantThemeModifier())
     }
 }
 
@@ -88,6 +98,7 @@ public extension AssistantTranscriptView {
         assistant: ServerAssistant,
         session: ConversationSession,
         compact: Bool = false,
+        zoomNamespace: Namespace.ID? = nil,
         maxReadingWidth: CGFloat? = 820,
         horizontalPadding: CGFloat = 20,
         bottomPadding: CGFloat = 16,
@@ -99,7 +110,7 @@ public extension AssistantTranscriptView {
             assistant: assistant,
             session: session,
             codeActions: codeActions ?? AssistantMarkdownCodeActions(onInsertCommand: nil, onRunCommand: nil, onSaveSnippet: nil, customActions: nil),
-            zoomNamespace: nil,
+            zoomNamespace: zoomNamespace,
             maxReadingWidth: maxReadingWidth,
             horizontalPadding: compact ? min(horizontalPadding, 16) : horizontalPadding,
             bottomInset: bottomPadding,
@@ -178,7 +189,11 @@ public extension UnifiedComposerView where LeadingSettings == TamioScopeChip?, E
         onAttachFile: (() -> Void)? = nil,
         onAttachTerminalSnapshot: (() -> Void)? = nil,
         externalFocus: FocusState<Bool>.Binding? = nil,
+        autoFocusOnAppear: Bool = false,
+        focusRequestToken: Int = 0,
+        zoomNamespace: Namespace.ID? = nil,
         onDismissKeyboard: (() -> Void)? = nil,
+        onFocusChanged: ((Bool) -> Void)? = nil,
         onSend: ((String, [AssistantAttachment]) -> Void)? = nil
     ) {
         self.init(
@@ -189,11 +204,14 @@ public extension UnifiedComposerView where LeadingSettings == TamioScopeChip?, E
             attachments: attachments,
             compact: compact,
             focusBinding: externalFocus,
-            zoomNamespace: nil,
+            autoFocusOnAppear: autoFocusOnAppear,
+            focusRequestToken: focusRequestToken,
+            zoomNamespace: zoomNamespace,
             onOpenSkills: onTapSkills,
             onTapContext: nil,
             onCustomAttach: onAttachFile,
             onDismissKeyboard: onDismissKeyboard,
+            onFocusChanged: onFocusChanged,
             onSend: onSend,
             leadingSettings: {
                 if let scopeLabel, let onTapScope {

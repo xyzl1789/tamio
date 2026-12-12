@@ -203,7 +203,7 @@ private final class StubTool: AssistantTool, @unchecked Sendable {
 
     // Expect: user -> ONE assistant(2 toolCalls) -> toolResult(call_1) -> toolResult(call_2) -> assistant(final)
     #expect(prepared.turns.count == 5)
-    if case .assistant(let prose, let reasoning, let calls) = prepared.turns[1] {
+    if case .assistant(let prose, let reasoning, let calls, _) = prepared.turns[1] {
         #expect(prose.isEmpty)
         #expect(reasoning == "Let me check hosts and metrics together.")
         #expect(calls.map(\.id) == ["call_1", "call_2"])
@@ -412,7 +412,7 @@ private final class StubTool: AssistantTool, @unchecked Sendable {
     #expect(!prepared.didPrune)
     #expect(prepared.systemPrompt.contains("Confirmed nginx runs on web-01."))
     #expect(prepared.turns.count == 1)
-    if case .user(let text, _) = prepared.turns[0] {
+    if case .user(let text, _, _) = prepared.turns[0] {
         #expect(text == "Latest follow-up")
     } else {
         Issue.record("Expected only post-compaction turn")
@@ -541,4 +541,15 @@ private final class StubTool: AssistantTool, @unchecked Sendable {
     #expect(tools.contains(where: { $0.functionName == "run_command" && $0.group == .remoteShell }))
     #expect(tools.contains(where: { $0.functionName == "list_hosts" && $0.group == .observation }))
     #expect(ServerOpsSkillsCatalog.builtInSkills.count == 14)
+
+    #if canImport(FoundationModels)
+    if #available(macOS 26.0, iOS 26.0, *) {
+        let toolSet = AssistantToolSet(tools: tools, injectReason: true)
+        let proxies = AssistantFoundationModelsToolProxy.makeProxies(from: toolSet) { _ in "{}" }
+        #expect(proxies.count == tools.count)
+        #expect(proxies.contains(where: { $0.name == "run_command" }))
+        #expect(proxies.contains(where: { $0.name == "list_hosts" }))
+        #expect(proxies.contains(where: { $0.name == "get_metrics" }))
+    }
+    #endif
 }

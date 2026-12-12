@@ -389,9 +389,32 @@ public nonisolated enum ApplePrivateCloudComputeStatus: Equatable, Sendable {
 
 // MARK: - Wire Format & Provider Kind
 
-public nonisolated enum AIWireFormat: String, Codable, Hashable, Sendable {
+public nonisolated enum AIWireFormat: String, Codable, CaseIterable, Hashable, Sendable {
     case openAIChatCompletions
+    case openAIResponses
     case anthropicMessages
+
+    public var chatEndpointPath: String {
+        switch self {
+        case .openAIChatCompletions:
+            "chat/completions"
+        case .openAIResponses:
+            "responses"
+        case .anthropicMessages:
+            "messages"
+        }
+    }
+
+    public var displayBadgeText: String {
+        switch self {
+        case .openAIChatCompletions:
+            "OpenAI API"
+        case .openAIResponses:
+            "Responses API"
+        case .anthropicMessages:
+            "Anthropic API"
+        }
+    }
 }
 
 public nonisolated enum AIProviderKind: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
@@ -469,10 +492,7 @@ public nonisolated enum AIProviderKind: String, Codable, CaseIterable, Identifia
     }
 
     public var protocolBadgeText: String {
-        switch wireFormat {
-        case .openAIChatCompletions: "OpenAI API"
-        case .anthropicMessages: "Anthropic API"
-        }
+        wireFormat.displayBadgeText
     }
 
     public var wireFormat: AIWireFormat {
@@ -559,6 +579,12 @@ public nonisolated struct AssistantModelCapabilities: OptionSet, Codable, Hashab
     public static let visual = AssistantModelCapabilities(rawValue: 1 << 0)
     public static let tools = AssistantModelCapabilities(rawValue: 1 << 1)
     public static let reasoning = AssistantModelCapabilities(rawValue: 1 << 2)
+    /// Sends system prompts using `"role": "developer"` (OpenAI o-series / GPT-5).
+    public static let developerRole = AssistantModelCapabilities(rawValue: 1 << 3)
+    /// Preserves and echoes `reasoning_content` on assistant turns during multi-round tool calls.
+    public static let preservedThinking = AssistantModelCapabilities(rawValue: 1 << 4)
+    /// Accepts native audio input attachments (`input_audio`).
+    public static let auditory = AssistantModelCapabilities(rawValue: 1 << 5)
 
     /// Infers capabilities from the active selection and model identifier unless
     /// `config?.capabilitiesOverride` explicitly specifies them.
@@ -613,10 +639,34 @@ public nonisolated struct AssistantModelCapabilities: OptionSet, Codable, Hashab
         }
 
         let reasoningTokens = [
-            "reasoner", "-r1", "o1", "o3", "o4", "thinking", "qwq", "claude-3-7", "claude-sonnet-4", "claude-opus-4", "gemini-2.5",
+            "reasoner", "-r1", "o1", "o3", "o4", "gpt-5", "thinking", "qwq", "kimi-k2",
+            "claude-3-7", "claude-sonnet-4", "claude-opus-4", "gemini-2.5", "gemini-3",
         ]
         if reasoningTokens.contains(where: { lower.contains($0) }) {
             caps.insert(.reasoning)
+        }
+
+        let baseName = lower.split(separator: "/").last.map(String.init) ?? lower
+        let isOpenAIReasoningOrGPT5 = baseName == "o1" || baseName.hasPrefix("o1-")
+            || baseName == "o3" || baseName.hasPrefix("o3-")
+            || baseName == "o4" || baseName.hasPrefix("o4-")
+            || baseName == "gpt-5" || baseName.hasPrefix("gpt-5")
+        if isOpenAIReasoningOrGPT5, providerKind == .openAI {
+            caps.insert(.developerRole)
+        }
+
+        let preservedThinkingTokens = ["kimi-k2", "kimi-thinking", "deepseek-reasoner", "deepseek-v3.2"]
+        if preservedThinkingTokens.contains(where: { lower.contains($0) }) {
+            caps.insert(.preservedThinking)
+        }
+
+        let auditoryTokens = [
+            "gpt-4o-audio", "gpt-4o-mini-audio", "gpt-audio",
+            "gemini-2.0", "gemini-2.5", "gemini-3",
+            "qwen2-audio", "qwen-omni", "qwen2.5-omni", "ultravox", "voxtral",
+        ]
+        if auditoryTokens.contains(where: { lower.contains($0) }) {
+            caps.insert(.auditory)
         }
 
         return caps
@@ -650,14 +700,24 @@ public nonisolated struct AIProviderConfig: Identifiable, Codable, Hashable, Sen
     public var appendV1Suffix: Bool
     public var model: String
     public var availableModels: [String]
+    public var pinnedModels: [String]
     public var customUserAgent: String?
     public var customIcon: AIProviderCustomIcon?
-    /// Optional explicit capability override (vision / tools / reasoning).
+    /// Optional explicit wire format override (e.g. `.openAIResponses` for `/v1/responses`).
+    public var wireFormatOverride: AIWireFormat?
+    /// Optional extra HTTP headers merged onto provider requests (e.g. `HTTP-Referer`, `anthropic-beta`).
+    public var customHeaders: [String: String]
+    /// Optional extra top-level JSON body fields merged into completion payloads (e.g. `reasoning_effort`, `thinking`).
+    public var additionalBodyFields: [String: AssistantJSONValue]
+    /// Optional explicit capability override (vision / tools / reasoning / developerRole / preservedThinking).
     public var capabilitiesOverride: AssistantModelCapabilities?
     /// Optional sampling temperature (0.0 – 2.0). Nil leaves provider default.
     public var temperature: Double?
     /// Optional max output token cap. Nil uses provider default.
     public var maxOutputTokens: Int?
+    /// Optional identifier of a registered host `AssistantLLMBackend` (e.g. local MLX / llama.cpp).
+    /// When set, requests route through that backend instead of HTTP `RemoteLLMClient`.
+    public var customBackendID: String?
     public var isEnabled: Bool
     public var createdAt: Date
 
@@ -669,11 +729,16 @@ public nonisolated struct AIProviderConfig: Identifiable, Codable, Hashable, Sen
         appendV1Suffix: Bool? = nil,
         model: String? = nil,
         availableModels: [String]? = nil,
+        pinnedModels: [String] = [],
         customUserAgent: String? = nil,
         customIcon: AIProviderCustomIcon? = nil,
+        wireFormatOverride: AIWireFormat? = nil,
+        customHeaders: [String: String] = [:],
+        additionalBodyFields: [String: AssistantJSONValue] = [:],
         capabilitiesOverride: AssistantModelCapabilities? = nil,
         temperature: Double? = nil,
         maxOutputTokens: Int? = nil,
+        customBackendID: String? = nil,
         isEnabled: Bool = true,
         createdAt: Date = Date()
     ) {
@@ -684,13 +749,53 @@ public nonisolated struct AIProviderConfig: Identifiable, Codable, Hashable, Sen
         self.appendV1Suffix = appendV1Suffix ?? kind.defaultAppendV1Suffix
         self.model = model ?? kind.defaultModel
         self.availableModels = availableModels ?? kind.recommendedModels
+        self.pinnedModels = pinnedModels
         self.customUserAgent = customUserAgent
         self.customIcon = customIcon
+        self.wireFormatOverride = wireFormatOverride
+        self.customHeaders = customHeaders
+        self.additionalBodyFields = additionalBodyFields
         self.capabilitiesOverride = capabilitiesOverride
         self.temperature = temperature
         self.maxOutputTokens = maxOutputTokens
+        self.customBackendID = customBackendID
         self.isEnabled = isEnabled
         self.createdAt = createdAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, kind, baseURL, appendV1Suffix, model, availableModels, pinnedModels
+        case customUserAgent, customIcon, wireFormatOverride, customHeaders, additionalBodyFields
+        case capabilitiesOverride, temperature, maxOutputTokens, customBackendID
+        case isEnabled, createdAt
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let kind = try c.decode(AIProviderKind.self, forKey: .kind)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.kind = kind
+        self.baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? kind.defaultBaseURL
+        self.appendV1Suffix = try c.decodeIfPresent(Bool.self, forKey: .appendV1Suffix) ?? kind.defaultAppendV1Suffix
+        self.model = try c.decodeIfPresent(String.self, forKey: .model) ?? kind.defaultModel
+        self.availableModels = try c.decodeIfPresent([String].self, forKey: .availableModels) ?? kind.recommendedModels
+        self.pinnedModels = try c.decodeIfPresent([String].self, forKey: .pinnedModels) ?? []
+        self.customUserAgent = try c.decodeIfPresent(String.self, forKey: .customUserAgent)
+        self.customIcon = try c.decodeIfPresent(AIProviderCustomIcon.self, forKey: .customIcon)
+        self.wireFormatOverride = try c.decodeIfPresent(AIWireFormat.self, forKey: .wireFormatOverride)
+        self.customHeaders = try c.decodeIfPresent([String: String].self, forKey: .customHeaders) ?? [:]
+        self.additionalBodyFields = try c.decodeIfPresent([String: AssistantJSONValue].self, forKey: .additionalBodyFields) ?? [:]
+        self.capabilitiesOverride = try c.decodeIfPresent(AssistantModelCapabilities.self, forKey: .capabilitiesOverride)
+        self.temperature = try c.decodeIfPresent(Double.self, forKey: .temperature)
+        self.maxOutputTokens = try c.decodeIfPresent(Int.self, forKey: .maxOutputTokens)
+        self.customBackendID = try c.decodeIfPresent(String.self, forKey: .customBackendID)
+        self.isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        self.createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+    }
+
+    public var resolvedWireFormat: AIWireFormat {
+        wireFormatOverride ?? kind.wireFormat
     }
 
     public var resolvedBaseURL: String {
@@ -698,14 +803,8 @@ public nonisolated struct AIProviderConfig: Identifiable, Codable, Hashable, Sen
     }
 
     public var mergedModels: [String] {
-        var result: [String] = []
-        var seen = Set<String>()
-        for candidate in ([model] + availableModels + kind.recommendedModels) {
-            let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { continue }
-            result.append(trimmed)
-        }
-        return result
+        let base = availableModels.isEmpty ? kind.recommendedModels : availableModels
+        return AIModelCatalog.deduplicated([model] + pinnedModels + base)
     }
 }
 
@@ -737,6 +836,7 @@ public nonisolated enum AIURLBuilder {
                 || path.hasSuffix("/v3")
                 || path.hasSuffix("/v4")
                 || path.hasSuffix("/chat/completions")
+                || path.hasSuffix("/responses")
                 || path.hasSuffix("/messages")
             if !alreadyVersioned {
                 return trimmed + "/v1"
@@ -968,7 +1068,7 @@ public final class AIProviderStore {
 
     /// Pure in-memory check safe to call during SwiftUI `body` evaluation.
     public func hasCredential(for config: AIProviderConfig) -> Bool {
-        if !config.kind.requiresAPIKey { return true }
+        if config.customBackendID != nil || !config.kind.requiresAPIKey { return true }
         if !loadedCredentialIDs.contains(config.id) && !loadingCredentialIDs.contains(config.id) {
             preloadCredentials(for: [config.id])
         }
@@ -1117,6 +1217,34 @@ public final class AIProviderStore {
         providers[index].model = trimmed
         if !providers[index].availableModels.contains(trimmed) {
             providers[index].availableModels.insert(trimmed, at: 0)
+        }
+        persist()
+    }
+
+    public func togglePinnedModel(_ model: String, for providerId: String) {
+        guard let index = providers.firstIndex(where: { $0.id == providerId }) else { return }
+        let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if let existing = providers[index].pinnedModels.firstIndex(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+            providers[index].pinnedModels.remove(at: existing)
+        } else {
+            providers[index].pinnedModels.insert(trimmed, at: 0)
+            if !providers[index].availableModels.contains(trimmed) {
+                providers[index].availableModels.insert(trimmed, at: 0)
+            }
+        }
+        persist()
+    }
+
+    public func addCustomModel(_ model: String, for providerId: String, selectAsDefault: Bool = true) {
+        guard let index = providers.firstIndex(where: { $0.id == providerId }) else { return }
+        let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if !providers[index].availableModels.contains(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+            providers[index].availableModels.insert(trimmed, at: 0)
+        }
+        if selectAsDefault {
+            providers[index].model = trimmed
         }
         persist()
     }
@@ -1302,8 +1430,8 @@ public final class AIProviderStore {
         let trimmedKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines)
         let effectiveToken = (trimmedKey?.isEmpty == false) ? trimmedKey : config.kind.defaultAuthToken
 
-        switch config.kind.wireFormat {
-        case .openAIChatCompletions:
+        switch config.resolvedWireFormat {
+        case .openAIChatCompletions, .openAIResponses:
             if let token = effectiveToken, !token.isEmpty {
                 request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             }
@@ -1315,6 +1443,9 @@ public final class AIProviderStore {
         }
         if let ua = config.customUserAgent?.trimmingCharacters(in: .whitespacesAndNewlines), !ua.isEmpty {
             request.setValue(ua, forHTTPHeaderField: "User-Agent")
+        }
+        for (headerKey, headerValue) in config.customHeaders where !headerKey.trimmingCharacters(in: .whitespaces).isEmpty {
+            request.setValue(headerValue, forHTTPHeaderField: headerKey)
         }
     }
 
@@ -1333,19 +1464,73 @@ public final class AIProviderStore {
 
     public nonisolated static func extractErrorMessage(from body: String) -> String {
         if let data = body.data(using: .utf8),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let extracted = extractStructuredErrorMessage(from: json)
         {
-            if let errorObj = json["error"] as? [String: Any],
-               let msg = errorObj["message"] as? String, !msg.isEmpty
-            {
-                return msg
-            }
-            if let msg = json["message"] as? String, !msg.isEmpty {
-                return msg
-            }
+            return extracted
         }
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.count > 240 ? String(trimmed.prefix(240)) + "…" : trimmed
+    }
+
+    /// Inspects a decoded JSON object (HTTP error body or in-stream SSE error envelope)
+    /// and returns a human-readable error description if it represents a server error.
+    public nonisolated static func extractStructuredErrorMessage(from json: [String: Any]) -> String? {
+        if let errorObj = json["error"] as? [String: Any], !errorObj.isEmpty {
+            let base = (errorObj["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                ?? firstNestedMessage(in: errorObj)
+                ?? "Server returned an error"
+            var parts = [base]
+            if let metadata = errorObj["metadata"],
+               JSONSerialization.isValidJSONObject(metadata),
+               let metaData = try? JSONSerialization.data(withJSONObject: metadata, options: [.sortedKeys]),
+               let metaStr = String(data: metaData, encoding: .utf8),
+               !metaStr.isEmpty
+            {
+                let clipped = metaStr.count > 200 ? String(metaStr.prefix(200)) + "…" : metaStr
+                parts.append(clipped)
+            }
+            return parts.joined(separator: " · ")
+        }
+        if let errorStr = json["error"] as? String, !errorStr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if let msg = firstNestedMessage(in: json), msg != errorStr {
+                return "\(errorStr): \(msg)"
+            }
+            return errorStr
+        }
+        if let status = json["status"] as? Int, (400 ... 599).contains(status) {
+            return firstNestedMessage(in: json) ?? "Server error (HTTP \(status))"
+        }
+        if let status = (json["status"] as? String)?.lowercased(),
+           ["failed", "error", "rejected"].contains(status)
+        {
+            return firstNestedMessage(in: json) ?? "Server returned status: \(status)"
+        }
+        if let msg = json["message"] as? String,
+           !msg.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           json["choices"] == nil,
+           json["output"] == nil,
+           json["content"] == nil
+        {
+            return msg.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return nil
+    }
+
+    private nonisolated static func firstNestedMessage(in dictionary: [String: Any]) -> String? {
+        var queue: [Any] = [dictionary]
+        while !queue.isEmpty {
+            let item = queue.removeFirst()
+            guard let dict = item as? [String: Any] else { continue }
+            if let msg = dict["message"] as? String {
+                let trimmed = msg.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { return trimmed }
+            }
+            for value in dict.values where value is [String: Any] {
+                queue.append(value)
+            }
+        }
+        return nil
     }
 
     private func loadFromDisk() {
