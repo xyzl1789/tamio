@@ -36,6 +36,8 @@ final class ServerAgentCatalogTests: XCTestCase {
         TAMIO_AGENT\tBIN\tclaude-code\t/Users/dev/.local/bin/claude\t/Users/dev/.local/share/claude/versions/2.1.358\t1\t2.1.358 (Claude Code)
         TAMIO_AGENT\tBIN\tgemini-cli\t/opt/homebrew/bin/gemini\t/opt/homebrew/lib/node_modules/@google/gemini-cli/dist/index.js\t0\t0.1.9
         TAMIO_AGENT\tBIN\topencode\t/opt/homebrew/bin/opencode\t/opt/homebrew/Cellar/opencode/2.2.0/bin/opencode\t0\t2.2.0
+        TAMIO_AGENT\tBIN\tagy\t/Users/dev/.local/bin/agy\t/Users/dev/.local/bin/agy\t1\t1.6.4
+        TAMIO_AGENT\tLATEST\tagy\t1.6.6:
         TAMIO_AGENT\tDOCKER\tportainer_agent\tportainer/agent:2.27.3
         """
 
@@ -59,6 +61,13 @@ final class ServerAgentCatalogTests: XCTestCase {
         XCTAssertEqual(opencode?.installMethod, .homebrew)
         XCTAssertEqual(opencode?.version, "2.2.0")
 
+        let agy = byID["agy"]
+        XCTAssertEqual(agy?.isInstalled, true)
+        XCTAssertEqual(agy?.version, "1.6.4")
+        XCTAssertEqual(agy?.latestVersion, "1.6.6")
+        XCTAssertEqual(agy?.hasUpdate, true)
+        XCTAssertEqual(agy?.updateCommand, "agy update")
+
         let portainer = byID["portainer-agent"]
         XCTAssertEqual(portainer?.isInstalled, true)
         XCTAssertEqual(portainer?.installMethod, .docker)
@@ -73,5 +82,31 @@ final class ServerAgentCatalogTests: XCTestCase {
         let cmd = ServerAgentProbe.command()
         XCTAssertFalse(cmd.contains("ps -axo"))
         XCTAssertFalse(cmd.contains("systemctl"))
+    }
+
+    func testCommandRunnerWrapParseStripANSIAndInteractiveFlags() {
+        let byID = Dictionary(uniqueKeysWithValues: ServerAgentCatalog.all.map { ($0.id, $0) })
+        XCTAssertEqual(byID["komari-agent"]?.isInteractive, true)
+        XCTAssertEqual(byID["nezha-agent"]?.isInteractive, true)
+        XCTAssertEqual(byID["claude-code"]?.isInteractive, false)
+
+        let wrapped = ServerAgentCommandRunner.wrap("echo 'hi'")
+        XCTAssertTrue(wrapped.contains("NONINTERACTIVE=1"))
+        XCTAssertTrue(wrapped.contains("__TAMIO_AGENT_EXIT__"))
+
+        let parsed = ServerAgentCommandRunner.parse("\u{001B}[32mhello\u{001B}[0m\r\n__TAMIO_AGENT_EXIT__0\n")
+        XCTAssertEqual(parsed.output, "hello")
+        XCTAssertEqual(parsed.exitCode, 0)
+
+        let sudoFail = ServerAgentExecutionResult(
+            output: "sudo: a terminal is required to read the password",
+            exitCode: 1,
+            cancelled: false,
+            truncated: false,
+            error: nil,
+            seconds: 1.2
+        )
+        XCTAssertFalse(sudoFail.succeeded)
+        XCTAssertTrue(sudoFail.needsTerminalHint)
     }
 }

@@ -9,6 +9,7 @@
 //
 
 import Foundation
+import NSRemoteShell
 
 public enum ServerAgentCategory: String, CaseIterable, Sendable {
     case ai
@@ -63,6 +64,10 @@ public struct ServerAgentDescriptor: Identifiable, Hashable, Sendable {
     /// Substrings matched against Docker container name or image (for Docker ops agents).
     public let dockerPatterns: [String]
     public let versionCommand: String?
+    /// Optional read-only command run on the remote host (only when installed)
+    /// to discover the latest available version when no public npm/PyPI/GitHub
+    /// release endpoint exists (e.g. `agy changelog`).
+    public let remoteLatestCommand: String?
     public let npmPackage: String?
     public let npmLegacyPackage: String?
     public let homebrewFormula: String?
@@ -70,6 +75,9 @@ public struct ServerAgentDescriptor: Identifiable, Hashable, Sendable {
     public let latestSource: ServerAgentLatestSource?
     /// Nil for catalog-only agents (e.g. desktop/IDE apps or CLIs without a verified headless installer).
     public let installCommand: String?
+    /// True when the official installer interactively prompts for values (e.g. dashboard host/secret)
+    /// and therefore needs a real SSH PTY terminal instead of in-place exec.
+    public let isInteractive: Bool
     public let selfUpdateCommand: String?
     public let selfPathMarkers: [String]
     public let uninstallCommand: String?
@@ -85,12 +93,14 @@ public struct ServerAgentDescriptor: Identifiable, Hashable, Sendable {
         binaryNames: [String],
         dockerPatterns: [String] = [],
         versionCommand: String? = nil,
+        remoteLatestCommand: String? = nil,
         npmPackage: String? = nil,
         npmLegacyPackage: String? = nil,
         homebrewFormula: String? = nil,
         dockerImage: String? = nil,
         latestSource: ServerAgentLatestSource? = nil,
         installCommand: String? = nil,
+        isInteractive: Bool = false,
         selfUpdateCommand: String? = nil,
         selfPathMarkers: [String] = [],
         uninstallCommand: String? = nil,
@@ -105,12 +115,14 @@ public struct ServerAgentDescriptor: Identifiable, Hashable, Sendable {
         self.binaryNames = binaryNames
         self.dockerPatterns = dockerPatterns
         self.versionCommand = versionCommand
+        self.remoteLatestCommand = remoteLatestCommand
         self.npmPackage = npmPackage
         self.npmLegacyPackage = npmLegacyPackage
         self.homebrewFormula = homebrewFormula
         self.dockerImage = dockerImage
         self.latestSource = latestSource
         self.installCommand = installCommand
+        self.isInteractive = isInteractive
         self.selfUpdateCommand = selfUpdateCommand
         self.selfPathMarkers = selfPathMarkers
         self.uninstallCommand = uninstallCommand
@@ -420,6 +432,7 @@ public enum ServerAgentCatalog {
             versionCommand: "komari-agent --version",
             latestSource: .githubRelease(repo: "komari-monitor/komari-agent"),
             installCommand: "curl -fsSL https://raw.githubusercontent.com/komari-monitor/komari-agent/refs/heads/main/install.sh | bash",
+            isInteractive: true,
             installNote: String(localized: "Follow interactive prompts to connect your panel."),
             docsURL: URL(string: "https://github.com/komari-monitor/komari-agent")!
         ),
@@ -434,6 +447,7 @@ public enum ServerAgentCatalog {
             versionCommand: "nezha-agent -v",
             latestSource: .githubRelease(repo: "nezhahq/agent"),
             installCommand: "curl -L https://raw.githubusercontent.com/nezhahq/scripts/main/install.sh -o nezha.sh && chmod +x nezha.sh && ./nezha.sh",
+            isInteractive: true,
             installNote: String(localized: "Interactive setup asks for dashboard host and secret."),
             docsURL: URL(string: "https://nezha.wiki")!
         ),
@@ -461,6 +475,8 @@ public enum ServerAgentCatalog {
             iconAsset: "agent-antigravity-color",
             binaryNames: ["agy"],
             versionCommand: "agy --version",
+            remoteLatestCommand: "agy changelog",
+            selfUpdateCommand: "agy update",
             docsURL: URL(string: "https://antigravity.google")!
         ),
         ServerAgentDescriptor(
@@ -492,6 +508,7 @@ public enum ServerAgentCatalog {
             summary: "Open-source multi-platform AI chatbot and agent framework.",
             iconAsset: "agent-astrbot",
             binaryNames: ["astrbot"],
+            latestSource: .githubRelease(repo: "AstrBotDevs/AstrBot"),
             docsURL: URL(string: "https://github.com/AstrBotDevs/AstrBot")!
         ),
         ServerAgentDescriptor(
@@ -515,6 +532,7 @@ public enum ServerAgentCatalog {
             summary: "Open-source terminal AI coding assistant with MCP and skill support.",
             iconAsset: "agent-bub",
             binaryNames: ["bub"],
+            latestSource: .githubRelease(repo: "bubbuild/bub"),
             docsURL: URL(string: "https://github.com/bubbuild/bub")!
         ),
         ServerAgentDescriptor(
@@ -524,6 +542,7 @@ public enum ServerAgentCatalog {
             summary: "Community fork of Claude Code with both a desktop app and CLI.",
             iconAsset: "agent-cc-haha",
             binaryNames: ["cc-haha"],
+            latestSource: .githubRelease(repo: "NanmiCoder/cc-haha"),
             docsURL: URL(string: "https://github.com/NanmiCoder/cc-haha")!
         ),
         ServerAgentDescriptor(
@@ -560,6 +579,10 @@ public enum ServerAgentCatalog {
             summary: "AI coding agent for the terminal that adapts to your coding style.",
             iconAsset: "agent-commandcode",
             binaryNames: ["command-code"],
+            npmPackage: "command-code",
+            latestSource: .npm("command-code"),
+            installCommand: "npm install -g command-code",
+            installNote: String(localized: "Requires Node.js and npm."),
             docsURL: URL(string: "https://commandcode.ai")!
         ),
         ServerAgentDescriptor(
@@ -639,6 +662,10 @@ public enum ServerAgentCatalog {
             summary: "Factory's terminal AI software engineering agent.",
             iconAsset: "agent-factory",
             binaryNames: ["droid"],
+            npmPackage: "droid",
+            latestSource: .npm("droid"),
+            installCommand: "npm install -g droid",
+            installNote: String(localized: "Requires Node.js and npm."),
             docsURL: URL(string: "https://factory.ai")!
         ),
         ServerAgentDescriptor(
@@ -718,6 +745,7 @@ public enum ServerAgentCatalog {
             summary: "Nous Research's self-improving AI agent with persistent memory and skills.",
             iconAsset: "agent-hermes",
             binaryNames: ["hermes"],
+            latestSource: .githubRelease(repo: "NousResearch/hermes-agent"),
             docsURL: URL(string: "https://github.com/NousResearch/hermes-agent")!
         ),
         ServerAgentDescriptor(
@@ -727,6 +755,7 @@ public enum ServerAgentCatalog {
             summary: "Fast, self-improving coding agent written in Rust.",
             iconAsset: "agent-jcode",
             binaryNames: ["jcode"],
+            latestSource: .githubRelease(repo: "1jehuang/jcode"),
             docsURL: URL(string: "https://github.com/1jehuang/jcode")!
         ),
         ServerAgentDescriptor(
@@ -745,6 +774,7 @@ public enum ServerAgentCatalog {
             summary: "Moonshot AI's coding agent CLI for terminal software development.",
             iconAsset: "agent-kimi",
             binaryNames: ["kimi"],
+            latestSource: .pypi("kimi-cli"),
             docsURL: URL(string: "https://www.kimi.com/code")!
         ),
         ServerAgentDescriptor(
@@ -754,6 +784,7 @@ public enum ServerAgentCatalog {
             summary: "Xiaomi's terminal coding agent and desktop app built on OpenCode.",
             iconAsset: "agent-mimocode",
             binaryNames: ["mimo"],
+            latestSource: .githubRelease(repo: "XiaomiMiMo/MiMo-Code"),
             docsURL: URL(string: "https://github.com/XiaomiMiMo/MiMo-Code")!
         ),
         ServerAgentDescriptor(
@@ -772,6 +803,7 @@ public enum ServerAgentCatalog {
             summary: "Desktop AI coworker and terminal client powered by a local daemon.",
             iconAsset: "agent-miniq-color",
             binaryNames: ["miniq"],
+            latestSource: .githubRelease(repo: "LeadingThink/miniQ"),
             docsURL: URL(string: "https://github.com/LeadingThink/miniQ")!
         ),
         ServerAgentDescriptor(
@@ -834,6 +866,8 @@ public enum ServerAgentCatalog {
             summary: "Minimalist terminal coding agent by egoist.",
             iconAsset: "agent-oi",
             binaryNames: ["oi"],
+            latestSource: .githubRelease(repo: "egoist/oi"),
+            selfUpdateCommand: "oi update",
             docsURL: URL(string: "https://oi.egoist.dev")!
         ),
         ServerAgentDescriptor(
@@ -885,6 +919,10 @@ public enum ServerAgentCatalog {
             summary: "Desktop, web, and VS Code interface for OpenCode.",
             iconAsset: "agent-openchamber",
             binaryNames: ["openchamber"],
+            npmPackage: "@openchamber/web",
+            latestSource: .npm("@openchamber/web"),
+            installCommand: "npm install -g @openchamber/web",
+            installNote: String(localized: "Requires Node.js and npm."),
             docsURL: URL(string: "https://openchamber.dev")!
         ),
         ServerAgentDescriptor(
@@ -933,6 +971,10 @@ public enum ServerAgentCatalog {
             summary: "Server you run yourself to open Pi sessions in a browser or on a phone.",
             iconAsset: "agent-pi-roam-color",
             binaryNames: ["pi-roam"],
+            npmPackage: "pi-roam",
+            latestSource: .npm("pi-roam"),
+            installCommand: "npm install -g pi-roam",
+            installNote: String(localized: "Requires Node.js and npm."),
             docsURL: URL(string: "https://github.com/earendil-works/pi")!
         ),
         ServerAgentDescriptor(
@@ -951,6 +993,10 @@ public enum ServerAgentCatalog {
             summary: "Alibaba's agentic coding platform and CLI (international edition).",
             iconAsset: "agent-qoder",
             binaryNames: ["qodercli"],
+            npmPackage: "@qoder-ai/qodercli",
+            latestSource: .npm("@qoder-ai/qodercli"),
+            installCommand: "npm install -g @qoder-ai/qodercli",
+            installNote: String(localized: "Requires Node.js and npm."),
             docsURL: URL(string: "https://qoder.com")!
         ),
         ServerAgentDescriptor(
@@ -969,6 +1015,10 @@ public enum ServerAgentCatalog {
             summary: "Alibaba Qwen's open-source terminal coding agent.",
             iconAsset: "agent-qwen-color",
             binaryNames: ["qwen"],
+            npmPackage: "@qwen-code/qwen-code",
+            latestSource: .npm("@qwen-code/qwen-code"),
+            installCommand: "npm install -g @qwen-code/qwen-code",
+            installNote: String(localized: "Requires Node.js and npm."),
             docsURL: URL(string: "https://github.com/QwenLM/qwen-code")!
         ),
         ServerAgentDescriptor(
@@ -978,6 +1028,7 @@ public enum ServerAgentCatalog {
             summary: "AgentScope's personal AI assistant workstation supporting multiple chat apps.",
             iconAsset: "agent-qwenpaw",
             binaryNames: ["qwenpaw"],
+            latestSource: .githubRelease(repo: "agentscope-ai/CoPaw"),
             docsURL: URL(string: "https://qwenpaw.agentscope.io")!
         ),
         ServerAgentDescriptor(
@@ -987,6 +1038,10 @@ public enum ServerAgentCatalog {
             summary: "Open-source coding agent for the terminal, desktop, browser, and editor.",
             iconAsset: "agent-reasonix-color",
             binaryNames: ["reasonix"],
+            npmPackage: "reasonix",
+            latestSource: .npm("reasonix"),
+            installCommand: "npm install -g reasonix",
+            installNote: String(localized: "Requires Node.js and npm."),
             docsURL: URL(string: "https://reasonix.io")!
         ),
         ServerAgentDescriptor(
@@ -996,6 +1051,7 @@ public enum ServerAgentCatalog {
             summary: "Web-based coding agent built for browser and mobile workflows.",
             iconAsset: "agent-shelley-color",
             binaryNames: ["shelley"],
+            latestSource: .githubRelease(repo: "boldsoftware/shelley"),
             docsURL: URL(string: "https://shelley.dev")!
         ),
         ServerAgentDescriptor(
@@ -1027,6 +1083,7 @@ public enum ServerAgentCatalog {
             summary: "Mistral AI's open-source terminal coding agent.",
             iconAsset: "agent-mistral-color",
             binaryNames: ["vibe"],
+            latestSource: .githubRelease(repo: "mistralai/mistral-vibe"),
             docsURL: URL(string: "https://github.com/mistralai/mistral-vibe")!
         ),
 
@@ -1508,6 +1565,9 @@ public enum ServerAgentProbe {
                 let verCmd = agent.versionCommand ?? "\(bin) --version"
                 let binArg = bin.contains("$") ? "\"\(bin)\"" : bin
                 lines.append("tamio_check \(agent.id) \(binArg) \(verCmd)")
+                if let latestCmd = agent.remoteLatestCommand {
+                    lines.append("if command -v \(binArg) >/dev/null 2>&1; then lv=$(tamio_ver \(latestCmd)); if [ -n \"$lv\" ]; then printf '\(marker)\\tLATEST\\t%s\\t%s\\n' \(agent.id) \"$lv\"; fi; fi")
+                }
             }
         }
         lines.append("if command -v docker >/dev/null 2>&1; then docker ps -a --format '\(marker)\\tDOCKER\\t{{.Names}}\\t{{.Image}}' 2>/dev/null || true; fi")
@@ -1523,6 +1583,7 @@ public enum ServerAgentProbe {
         }
 
         var binHits: [String: BinHit] = [:]
+        var latestHits: [String: String] = [:]
         var dockerHits: [String: (name: String, image: String)] = [:]
         let byID = Dictionary(uniqueKeysWithValues: catalog.map { ($0.id, $0) })
 
@@ -1555,6 +1616,14 @@ public enum ServerAgentProbe {
                     rawVer = v.isEmpty ? nil : String(v.prefix(80))
                 }
                 binHits[id] = BinHit(path: path, realPath: real.isEmpty ? path : real, offPath: offPath, rawVersion: rawVer)
+            case "LATEST":
+                guard fields.count >= 3 else { continue }
+                let id = fields[1]
+                guard byID[id] != nil else { continue }
+                let raw = fields[2].trimmingCharacters(in: .whitespacesAndNewlines)
+                if let extracted = ServerAgentVersion.extract(from: raw) {
+                    latestHits[id] = extracted
+                }
             case "DOCKER":
                 guard fields.count >= 3 else { continue }
                 let name = fields[1].trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1600,7 +1669,7 @@ public enum ServerAgentProbe {
                 isInstalled: isInstalled,
                 version: extractedVersion,
                 rawVersion: bin?.rawVersion,
-                latestVersion: nil,
+                latestVersion: latestHits[agent.id],
                 binaryPath: bin?.path,
                 realPath: bin?.realPath,
                 installMethod: method,
@@ -1704,6 +1773,257 @@ public enum ServerAgentLatestVersionChecker {
             return (object["tag_name"] as? String).flatMap(ServerAgentVersion.extract)
         case .plainText:
             return nil
+        }
+    }
+}
+
+public struct ServerAgentExecutionResult: Sendable, Equatable {
+    public let output: String
+    public let exitCode: Int?
+    public let cancelled: Bool
+    public let truncated: Bool
+    public let error: String?
+    public let seconds: Double
+
+    public init(
+        output: String,
+        exitCode: Int?,
+        cancelled: Bool,
+        truncated: Bool,
+        error: String?,
+        seconds: Double
+    ) {
+        self.output = output
+        self.exitCode = exitCode
+        self.cancelled = cancelled
+        self.truncated = truncated
+        self.error = error
+        self.seconds = seconds
+    }
+
+    public var succeeded: Bool {
+        !cancelled && error == nil && exitCode == 0
+    }
+
+    public var needsTerminalHint: Bool {
+        if cancelled { return false }
+        let lower = output.lowercased()
+        return lower.contains("sudo:")
+            || lower.contains("a terminal is required")
+            || lower.contains("password is required")
+            || lower.contains("eacces")
+            || lower.contains("permission denied")
+            || lower.contains("please enter")
+            || lower.contains("read-only file system")
+    }
+}
+
+public final class ServerAgentCancellationFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    public init() {}
+
+    public func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
+    }
+
+    public var isCancelled: Bool {
+        lock.lock()
+        let value = cancelled
+        lock.unlock()
+        return value
+    }
+}
+
+public enum ServerAgentCommandRunner {
+    static let marker = "__TAMIO_AGENT_EXIT__"
+    static let outputCap = 512_000
+
+    /// Wraps a command with expanded user tool PATHs, non-interactive env vars,
+    /// combined stdout+stderr capture, and an exit-code marker.
+    public static func wrap(_ command: String) -> String {
+        let preamble = [
+            "export PATH=\"$HOME/.local/bin:$HOME/.opencode/bin:$HOME/.npm-global/bin:$HOME/.bun/bin:$HOME/.cargo/bin:/usr/local/bin:/opt/homebrew/bin:$PATH\"",
+            "export NONINTERACTIVE=1",
+            "export HOMEBREW_NO_ENV_HINTS=1",
+            "export NO_COLOR=1",
+            "export CLINE_NO_AUTO_UPDATE=1",
+        ].joined(separator: "; ")
+        let full = "\(preamble); \(command)"
+        let quoted = "'" + full.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        return "sh -c \(quoted) 2>&1; printf '\\n\(marker)%d\\n' $?"
+    }
+
+    public static func stripANSI(_ raw: String) -> String {
+        let stripped: String
+        if let regex = try? NSRegularExpression(pattern: "\u{001B}\\[[0-9;?]*[ -/]*[@-~]") {
+            let range = NSRange(raw.startIndex..., in: raw)
+            stripped = regex.stringByReplacingMatches(in: raw, range: range, withTemplate: "")
+        } else {
+            stripped = raw
+        }
+        // Normalize CRLF/CR at the scalar level because Swift treats "\r\n" as a
+        // single grapheme cluster so String.hasSuffix("\n") misses it.
+        var out = ""
+        out.reserveCapacity(stripped.utf8.count)
+        let scalars = Array(stripped.unicodeScalars)
+        var i = 0
+        while i < scalars.count {
+            let s = scalars[i]
+            if s == "\r" {
+                if i + 1 < scalars.count, scalars[i + 1] == "\n" {
+                    i += 1
+                }
+                out.unicodeScalars.append("\n")
+            } else {
+                out.unicodeScalars.append(s)
+            }
+            i += 1
+        }
+        return out
+    }
+
+    public static func parse(_ raw: String) -> (output: String, exitCode: Int?) {
+        let text = stripANSI(raw)
+        guard let range = text.range(of: marker, options: .backwards) else {
+            return (text, nil)
+        }
+        let code = Int(text[range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines))
+        var output = String(text[..<range.lowerBound])
+        if output.hasSuffix("\n") { output.removeLast() }
+        return (output, code)
+    }
+
+    /// Runs an install, update, or uninstall command over a dedicated SSH exec
+    /// connection so monitor polling stays responsive, streaming cleaned output
+    /// chunks to `onOutput` until completion, timeout, or cancellation.
+    @MainActor
+    public static func run(
+        command: String,
+        on machine: RDMachine,
+        timeout: Double = 300,
+        cancellation: ServerAgentCancellationFlag,
+        onOutput: @escaping @Sendable (String) -> Void
+    ) async -> ServerAgentExecutionResult {
+        let store = TamioStore.shared
+        let identity = store.associatedIdentity(for: machine)
+        let connectTimeout = store.timeoutNumber
+        let script = wrap(command)
+
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let started = Date()
+                guard identity != nil || machine.signsInWithoutCredentials else {
+                    continuation.resume(returning: ServerAgentExecutionResult(
+                        output: "",
+                        exitCode: nil,
+                        cancelled: false,
+                        truncated: false,
+                        error: String(localized: "This server has no password or key in Tamio."),
+                        seconds: 0
+                    ))
+                    return
+                }
+
+                let shell = NSRemoteShell.configured(for: machine, timeout: connectTimeout)
+                if let connectError = shell.connectWithTransientRetry(for: machine, connectTimeout: connectTimeout) {
+                    shell.requestDisconnectAndWait()
+                    shell.destroyPermanently()
+                    continuation.resume(returning: ServerAgentExecutionResult(
+                        output: "",
+                        exitCode: nil,
+                        cancelled: cancellation.isCancelled,
+                        truncated: false,
+                        error: connectError,
+                        seconds: Date().timeIntervalSince(started)
+                    ))
+                    return
+                }
+
+                shell.authenticate(for: machine, identity: identity)
+                guard shell.isAuthenticated else {
+                    let username = machine.loginUsername(with: identity)
+                    let msg = ["Could not sign in as \(username).", machine.signsInWithoutCredentials ? shell.getLastError() : nil]
+                        .compactMap(\.self).joined(separator: " ")
+                    shell.requestDisconnectAndWait()
+                    shell.destroyPermanently()
+                    continuation.resume(returning: ServerAgentExecutionResult(
+                        output: "",
+                        exitCode: nil,
+                        cancelled: cancellation.isCancelled,
+                        truncated: false,
+                        error: msg,
+                        seconds: Date().timeIntervalSince(started)
+                    ))
+                    return
+                }
+
+                let deadline = started.addingTimeInterval(timeout)
+                let lock = NSLock()
+                nonisolated(unsafe) var buffer = ""
+                nonisolated(unsafe) var truncated = false
+
+                shell.beginExecute(
+                    withCommand: script,
+                    withTimeout: NSNumber(value: max(1.0, deadline.timeIntervalSinceNow)),
+                    withOnCreate: {},
+                    withOutput: { chunk in
+                        let cleaned = stripANSI(chunk)
+                        lock.lock()
+                        buffer += chunk
+                        if buffer.utf8.count > outputCap * 2 {
+                            buffer = AgentRunner.utf8Tail(buffer, maxBytes: outputCap)
+                            truncated = true
+                        }
+                        lock.unlock()
+                        if !cleaned.isEmpty {
+                            let visible = cleaned.replacingOccurrences(of: marker, with: "")
+                            if !visible.isEmpty {
+                                onOutput(visible)
+                            }
+                        }
+                    },
+                    withContinuationHandler: {
+                        !cancellation.isCancelled && Date() < deadline
+                    }
+                )
+
+                shell.requestDisconnectAndWait()
+                shell.destroyPermanently()
+
+                lock.lock()
+                let raw = buffer
+                let wasTruncated = truncated
+                lock.unlock()
+
+                let wasCancelled = cancellation.isCancelled
+                let parsed = parse(raw)
+                let scrubbed = SecretRedactor.redactIfEnabled(parsed.output).text
+                let exceedsCap = scrubbed.utf8.count > outputCap
+                let finalOutput = exceedsCap ? AgentRunner.utf8Tail(scrubbed, maxBytes: outputCap) : scrubbed
+                let errorMsg: String?
+                if wasCancelled {
+                    errorMsg = nil
+                } else if parsed.exitCode == nil {
+                    errorMsg = Date() >= deadline
+                        ? String(localized: "Timed out after \(Int(timeout)) s.")
+                        : String(localized: "The command ended without an exit code.")
+                } else {
+                    errorMsg = nil
+                }
+
+                continuation.resume(returning: ServerAgentExecutionResult(
+                    output: finalOutput,
+                    exitCode: parsed.exitCode,
+                    cancelled: wasCancelled,
+                    truncated: wasTruncated || exceedsCap,
+                    error: errorMsg,
+                    seconds: Date().timeIntervalSince(started)
+                ))
+            }
         }
     }
 }
