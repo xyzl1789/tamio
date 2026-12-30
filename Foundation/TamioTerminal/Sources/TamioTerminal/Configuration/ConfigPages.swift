@@ -835,11 +835,16 @@ struct ConfigErrorBar: View {
         func sizeThatFits(_ proposal: ProposedViewSize, nsView: ConfigErrorBarNSView, context _: Context) -> CGSize? {
             let width = proposal.width ?? 600
             guard width > 0, width.isFinite else { return nil }
-            let c = nsView.widthAnchor.constraint(equalToConstant: width)
-            c.priority = .init(999)
-            c.isActive = true
-            let h = nsView.fittingSize.height
-            c.isActive = false
+            let h: CGFloat
+            if nsView.window != nil || abs(nsView.bounds.width - width) < 1.0 {
+                h = nsView.fittingSize.height
+            } else {
+                let c = nsView.widthAnchor.constraint(equalToConstant: width)
+                c.priority = .init(999)
+                c.isActive = true
+                h = nsView.fittingSize.height
+                c.isActive = false
+            }
             return CGSize(width: width, height: max(h, 40))
         }
     }

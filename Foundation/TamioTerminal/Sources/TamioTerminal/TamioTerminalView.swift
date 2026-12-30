@@ -12,6 +12,7 @@ import SwiftUI
         var contextMenuActions = TerminalContextMenuActions()
         var suggestionController: CommandSuggestionController?
         var sendRawInput: ((String) -> Void)?
+        var receiveLocalOutput: ((Data) -> Void)?
         var readViewportTextProvider: (() -> String?)?
         private var lastRightClickPoint: CGPoint?
 
@@ -149,6 +150,7 @@ import SwiftUI
             // 3. Buffer clearing & selection
             _ = addItem(ConfigLayout.tr("terminal.menu.clear_scrollback", default: "Clear Scrollback"), action: #selector(clearScrollbackAction(_:)), enabled: true, symbol: "eraser")
             _ = addItem(ConfigLayout.tr("terminal.menu.clear", default: "Clear Screen"), action: #selector(clearScreenAction(_:)), key: "l", mods: [.control], enabled: true, symbol: "trash")
+            _ = addItem(ConfigLayout.tr("terminal.menu.clear_all", default: "Clear All"), action: #selector(clearAllAction(_:)), enabled: true, symbol: "trash.slash")
             _ = addItem(ConfigLayout.tr("terminal.menu.select_all", default: "Select All"), action: #selector(selectAll(_:)), key: "a", enabled: true, symbol: "selection.pin.in.out")
 
             menu.addItem(.separator())
@@ -359,20 +361,44 @@ import SwiftUI
         }
 
         @objc private func clearScrollbackAction(_: Any?) {
-            _ = performBindingAction("clear_screen")
-        }
-
-        @objc private func clearScreenAction(_: Any?) {
-            if contextMenuActions.isConnected() {
-                sendRawInput?("\u{0c}")
+            if let receiveLocalOutput {
+                // ED 3 clears saved scrollback lines locally without touching the remote shell.
+                receiveLocalOutput(Data("\u{1b}[3J".utf8))
             } else {
                 _ = performBindingAction("clear_screen")
             }
         }
 
-        @objc private func resetTerminalAction(_: Any?) {
+        @objc private func clearScreenAction(_: Any?) {
+            if let receiveLocalOutput {
+                // Clear the visible viewport locally even when the remote process ignores ^L.
+                receiveLocalOutput(Data("\u{1b}[2J\u{1b}[H".utf8))
+                _ = performBindingAction("scroll_to_bottom")
+            } else {
+                _ = performBindingAction("clear_screen")
+            }
             if contextMenuActions.isConnected() {
-                sendRawInput?("\u{1b}c")
+                sendRawInput?("\u{0c}")
+            }
+        }
+
+        @objc private func clearAllAction(_: Any?) {
+            _ = performBindingAction("clear_screen")
+            _ = performBindingAction("end_search")
+            _ = performBindingAction("scroll_to_bottom")
+            if let receiveLocalOutput {
+                receiveLocalOutput(Data("\u{1b}[3J\u{1b}[2J\u{1b}[H".utf8))
+            }
+            if contextMenuActions.isConnected() {
+                sendRawInput?("\u{0c}")
+            }
+        }
+
+        @objc private func resetTerminalAction(_: Any?) {
+            if let receiveLocalOutput {
+                receiveLocalOutput(Data("\u{1b}c".utf8))
+            } else {
+                _ = performBindingAction("reset")
             }
             _ = performBindingAction("clear_screen")
             _ = performBindingAction("end_search")
@@ -706,9 +732,9 @@ private struct TerminalSurfaceHost {
             inlineGhostLabel.usesSingleLineMode = true
             inlineGhostLabel.preferredMaxLayoutWidth = 0
             inlineGhostLabel.lineBreakMode = .byTruncatingTail
-            inlineGhostLabel.textColor = .tertiaryLabelColor
             inlineGhostLabel.font = cachedGhostFont
             inlineGhostLabel.isHidden = true
+            updateGhostAppearance()
 
             addSubview(terminalView)
             addSubview(inlineGhostLabel)
@@ -727,6 +753,31 @@ private struct TerminalSurfaceHost {
             suggestionPopup.onReload = { [weak self] itemsChanged in
                 self?.repositionSuggestionsAtCaret(queryCaret: itemsChanged)
             }
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleTerminalAppearanceChange),
+                name: TamioTerminalAppearance.didChangeNotification,
+                object: nil
+            )
+        }
+
+        deinit {
+            NotificationCenter.default.removeObserver(self)
+        }
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            updateGhostAppearance()
+        }
+
+        @objc private func handleTerminalAppearanceChange() {
+            updateGhostAppearance()
+        }
+
+        private func updateGhostAppearance() {
+            let systemDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let darkSurface = TamioTerminalAppearance.isDark(dark: systemDark)
+            inlineGhostLabel.textColor = CommandSuggestionPalette.resolve(dark: darkSurface).inlineGhostText
         }
 
         @available(*, unavailable)
@@ -1095,6 +1146,11 @@ private final class TerminalPresentation: NSObject, TerminalSurfaceTitleDelegate
             view.suggestionController = session.suggestionController
             view.sendRawInput = { [weak callbacks = session.callbacks] text in
                 callbacks?.receiveInput(Data(text.utf8))
+            }
+            if !session.localShell {
+                view.receiveLocalOutput = { [weak output = session.output] data in
+                    output?.write(data)
+                }
             }
             view.readViewportTextProvider = { [weak backend = session.backend] in
                 backend?.readViewportText()

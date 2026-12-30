@@ -197,6 +197,7 @@ public struct TerminalCommandSuggestion: Equatable, Sendable {
         private let controller: CommandSuggestionController
         private var rowPool: [SuggestionRowNSView] = []
         private var visibleCount = 0
+        private var isDarkSurface = true
 
         init(controller: CommandSuggestionController) {
             self.controller = controller
@@ -204,11 +205,11 @@ public struct TerminalCommandSuggestion: Equatable, Sendable {
             wantsLayer = true
             layer?.cornerRadius = 10
             layer?.cornerCurve = .continuous
-            layer?.borderWidth = 0.75
+            layer?.borderWidth = 0.85
             layer?.masksToBounds = false
             layer?.shadowColor = NSColor.black.cgColor
             layer?.shadowOffset = CGSize(width: 0, height: -4)
-            layer?.shadowRadius = 10
+            layer?.shadowRadius = 12
             isHidden = true
 
             // Pre-allocate pooled rows once; never destroy/recreate while typing.
@@ -225,7 +226,17 @@ public struct TerminalCommandSuggestion: Equatable, Sendable {
             controller.onStateChange = { [weak self] itemsChanged in
                 self?.reload(itemsChanged: itemsChanged)
             }
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleTerminalAppearanceChange),
+                name: TamioTerminalAppearance.didChangeNotification,
+                object: nil
+            )
             updateColors()
+        }
+
+        deinit {
+            NotificationCenter.default.removeObserver(self)
         }
 
         @available(*, unavailable)
@@ -239,14 +250,23 @@ public struct TerminalCommandSuggestion: Equatable, Sendable {
             }
         }
 
+        @objc private func handleTerminalAppearanceChange() {
+            updateColors()
+            if controller.isVisible {
+                reload(itemsChanged: true)
+            }
+        }
+
         private func updateColors() {
-            effectiveAppearance.performAsCurrentDrawingAppearance {
-                let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                layer?.backgroundColor = (isDark
-                    ? NSColor(srgbRed: 0.145, green: 0.150, blue: 0.165, alpha: 0.96)
-                    : NSColor(srgbRed: 0.985, green: 0.985, blue: 0.992, alpha: 0.97)).cgColor
-                layer?.borderColor = NSColor.separatorColor.withAlphaComponent(isDark ? 0.45 : 0.55).cgColor
-                layer?.shadowOpacity = isDark ? 0.36 : 0.14
+            let systemDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let darkSurface = TamioTerminalAppearance.isDark(dark: systemDark)
+            isDarkSurface = darkSurface
+            let palette = CommandSuggestionPalette.resolve(dark: darkSurface)
+            layer?.backgroundColor = palette.popupBackground.cgColor
+            layer?.borderColor = palette.popupBorder.cgColor
+            layer?.shadowOpacity = palette.shadowOpacity
+            for row in rowPool {
+                row.applyPalette(palette)
             }
         }
 
@@ -257,6 +277,7 @@ public struct TerminalCommandSuggestion: Equatable, Sendable {
                 onReload?(true)
                 return
             }
+            let palette = CommandSuggestionPalette.resolve(dark: isDarkSurface)
             isHidden = false
 
             if !itemsChanged && visibleCount == min(controller.items.count, Self.maxPoolSize) {
@@ -264,10 +285,10 @@ public struct TerminalCommandSuggestion: Equatable, Sendable {
                 let newIdx = controller.selectedIndex
                 if oldIdx != newIdx {
                     if rowPool.indices.contains(oldIdx), controller.items.indices.contains(oldIdx) {
-                        rowPool[oldIdx].setSelected(false, item: controller.items[oldIdx])
+                        rowPool[oldIdx].setSelected(false, item: controller.items[oldIdx], palette: palette)
                     }
                     if rowPool.indices.contains(newIdx), controller.items.indices.contains(newIdx) {
-                        rowPool[newIdx].setSelected(true, item: controller.items[newIdx])
+                        rowPool[newIdx].setSelected(true, item: controller.items[newIdx], palette: palette)
                     }
                 }
                 onReload?(false)
@@ -282,10 +303,11 @@ public struct TerminalCommandSuggestion: Equatable, Sendable {
                 if idx < count {
                     let item = controller.items[idx]
                     let isSel = idx == controller.selectedIndex
-                    let w = row.configure(item: item, selected: isSel)
+                    let w = row.configure(item: item, selected: isSel, palette: palette)
                     if w > widest { widest = w }
                     row.isHidden = false
                 } else {
+                    row.setHovered(false, palette: palette)
                     row.isHidden = true
                 }
             }
@@ -306,6 +328,62 @@ public struct TerminalCommandSuggestion: Equatable, Sendable {
         }
     }
 
+    /// Explicit sRGB palette keyed on the active terminal canvas luminance so
+    /// dark terminal themes keep crisp contrast even under macOS Light Mode.
+    struct CommandSuggestionPalette {
+        let popupBackground: NSColor
+        let popupBorder: NSColor
+        let shadowOpacity: Float
+        let rowText: NSColor
+        let rowTextSelected: NSColor
+        let matchHighlight: NSColor
+        let marker: NSColor
+        let markerSelected: NSColor
+        let count: NSColor
+        let countSelected: NSColor
+        let selectedFill: NSColor
+        let selectedBorder: NSColor
+        let hoverFill: NSColor
+        let inlineGhostText: NSColor
+
+        static func resolve(dark: Bool) -> CommandSuggestionPalette {
+            if dark {
+                return CommandSuggestionPalette(
+                    popupBackground: NSColor(srgbRed: 0.175, green: 0.185, blue: 0.215, alpha: 0.98),
+                    popupBorder: NSColor.white.withAlphaComponent(0.20),
+                    shadowOpacity: 0.50,
+                    rowText: NSColor(srgbRed: 0.93, green: 0.94, blue: 0.97, alpha: 1.0),
+                    rowTextSelected: NSColor.white,
+                    matchHighlight: NSColor(srgbRed: 0.65, green: 0.64, blue: 1.0, alpha: 1.0),
+                    marker: NSColor.white.withAlphaComponent(0.45),
+                    markerSelected: NSColor(srgbRed: 0.72, green: 0.71, blue: 1.0, alpha: 1.0),
+                    count: NSColor.white.withAlphaComponent(0.58),
+                    countSelected: NSColor(srgbRed: 0.80, green: 0.79, blue: 1.0, alpha: 0.95),
+                    selectedFill: NSColor(srgbRed: 0.45, green: 0.44, blue: 0.98, alpha: 0.34),
+                    selectedBorder: NSColor(srgbRed: 0.65, green: 0.64, blue: 1.0, alpha: 0.45),
+                    hoverFill: NSColor.white.withAlphaComponent(0.08),
+                    inlineGhostText: NSColor(srgbRed: 0.74, green: 0.78, blue: 0.88, alpha: 0.62)
+                )
+            }
+            return CommandSuggestionPalette(
+                popupBackground: NSColor(srgbRed: 0.985, green: 0.987, blue: 0.995, alpha: 0.98),
+                popupBorder: NSColor.black.withAlphaComponent(0.14),
+                shadowOpacity: 0.16,
+                rowText: NSColor(srgbRed: 0.12, green: 0.13, blue: 0.17, alpha: 1.0),
+                rowTextSelected: NSColor(srgbRed: 0.06, green: 0.07, blue: 0.12, alpha: 1.0),
+                matchHighlight: NSColor(srgbRed: 0.25, green: 0.24, blue: 0.78, alpha: 1.0),
+                marker: NSColor.black.withAlphaComponent(0.35),
+                markerSelected: NSColor(srgbRed: 0.25, green: 0.24, blue: 0.78, alpha: 1.0),
+                count: NSColor.black.withAlphaComponent(0.50),
+                countSelected: NSColor(srgbRed: 0.25, green: 0.24, blue: 0.78, alpha: 0.88),
+                selectedFill: NSColor(srgbRed: 0.29, green: 0.29, blue: 0.78, alpha: 0.15),
+                selectedBorder: NSColor(srgbRed: 0.29, green: 0.29, blue: 0.78, alpha: 0.30),
+                hoverFill: NSColor.black.withAlphaComponent(0.05),
+                inlineGhostText: NSColor(srgbRed: 0.30, green: 0.33, blue: 0.42, alpha: 0.58)
+            )
+        }
+    }
+
     @MainActor
     private final class SuggestionRowNSView: NSView {
         private static let rowFont = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -317,7 +395,11 @@ public struct TerminalCommandSuggestion: Equatable, Sendable {
         private let marker = SuggestionRowNSView.makeStaticLabel()
         private let cmdLabel = SuggestionRowNSView.makeStaticLabel()
         private let countLabel = SuggestionRowNSView.makeStaticLabel()
+        private var currentItem: TerminalCommandSuggestion?
         private var currentSelected = false
+        private var isHovered = false
+        private var currentPalette = CommandSuggestionPalette.resolve(dark: true)
+        private var hoverTrackingArea: NSTrackingArea?
         private var cachedCountWidth: CGFloat = 0
 
         private static func makeStaticLabel() -> NSTextField {
@@ -354,6 +436,29 @@ public struct TerminalCommandSuggestion: Equatable, Sendable {
         @available(*, unavailable)
         required init?(coder _: NSCoder) { fatalError() }
 
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let existing = hoverTrackingArea {
+                removeTrackingArea(existing)
+            }
+            let area = NSTrackingArea(
+                rect: bounds,
+                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                owner: self,
+                userInfo: nil
+            )
+            addTrackingArea(area)
+            hoverTrackingArea = area
+        }
+
+        override func mouseEntered(with _: NSEvent) {
+            setHovered(true, palette: currentPalette)
+        }
+
+        override func mouseExited(with _: NSEvent) {
+            setHovered(false, palette: currentPalette)
+        }
+
         override func layout() {
             super.layout()
             let h = bounds.height
@@ -368,17 +473,35 @@ public struct TerminalCommandSuggestion: Equatable, Sendable {
             }
         }
 
+        func applyPalette(_ palette: CommandSuggestionPalette) {
+            currentPalette = palette
+            if let item = currentItem {
+                setSelected(currentSelected, item: item, palette: palette)
+            } else {
+                updateBackground()
+            }
+        }
+
+        func setHovered(_ hovered: Bool, palette: CommandSuggestionPalette) {
+            currentPalette = palette
+            guard isHovered != hovered else { return }
+            isHovered = hovered
+            updateBackground()
+        }
+
         @discardableResult
-        func configure(item: TerminalCommandSuggestion, selected: Bool) -> CGFloat {
+        func configure(item: TerminalCommandSuggestion, selected: Bool, palette: CommandSuggestionPalette) -> CGFloat {
+            currentItem = item
+            currentPalette = palette
             currentSelected = selected
             marker.stringValue = selected ? "›" : " "
-            marker.textColor = selected ? RXNativeColor.accent : .tertiaryLabelColor
-            let attr = Self.highlighted(item, selected: selected)
+            marker.textColor = selected ? palette.markerSelected : palette.marker
+            let attr = Self.highlighted(item, selected: selected, palette: palette)
             cmdLabel.attributedStringValue = attr
             if item.count > 1 {
                 let text = "×\(item.count)"
                 countLabel.stringValue = text
-                countLabel.textColor = selected ? RXNativeColor.accent.withAlphaComponent(0.85) : .tertiaryLabelColor
+                countLabel.textColor = selected ? palette.countSelected : palette.count
                 countLabel.isHidden = false
                 cachedCountWidth = ceil((text as NSString).size(withAttributes: [.font: Self.countFont]).width) + 2
             } else {
@@ -392,19 +515,16 @@ public struct TerminalCommandSuggestion: Equatable, Sendable {
             return 8 + 8 + 11 + 5 + textW + countW + 8
         }
 
-        func setSelected(_ selected: Bool, item: TerminalCommandSuggestion) {
+        func setSelected(_ selected: Bool, item: TerminalCommandSuggestion, palette: CommandSuggestionPalette) {
+            currentItem = item
+            currentPalette = palette
             currentSelected = selected
             marker.stringValue = selected ? "›" : " "
-            marker.textColor = selected ? RXNativeColor.accent : .tertiaryLabelColor
-            cmdLabel.attributedStringValue = Self.highlighted(item, selected: selected)
+            marker.textColor = selected ? palette.markerSelected : palette.marker
+            cmdLabel.attributedStringValue = Self.highlighted(item, selected: selected, palette: palette)
             if !countLabel.isHidden {
-                countLabel.textColor = selected ? RXNativeColor.accent.withAlphaComponent(0.85) : .tertiaryLabelColor
+                countLabel.textColor = selected ? palette.countSelected : palette.count
             }
-            updateBackground()
-        }
-
-        override func viewDidChangeEffectiveAppearance() {
-            super.viewDidChangeEffectiveAppearance()
             updateBackground()
         }
 
@@ -413,25 +533,33 @@ public struct TerminalCommandSuggestion: Equatable, Sendable {
         }
 
         private func updateBackground() {
-            effectiveAppearance.performAsCurrentDrawingAppearance {
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
-                layer?.backgroundColor = currentSelected
-                    ? RXNativeColor.accent.withAlphaComponent(0.16).cgColor
-                    : NSColor.clear.cgColor
-                CATransaction.commit()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if currentSelected {
+                layer?.backgroundColor = currentPalette.selectedFill.cgColor
+                layer?.borderWidth = 0.75
+                layer?.borderColor = currentPalette.selectedBorder.cgColor
+            } else if isHovered {
+                layer?.backgroundColor = currentPalette.hoverFill.cgColor
+                layer?.borderWidth = 0
+                layer?.borderColor = nil
+            } else {
+                layer?.backgroundColor = NSColor.clear.cgColor
+                layer?.borderWidth = 0
+                layer?.borderColor = nil
             }
+            CATransaction.commit()
         }
 
-        private static func highlighted(_ item: TerminalCommandSuggestion, selected: Bool) -> NSAttributedString {
+        private static func highlighted(_ item: TerminalCommandSuggestion, selected: Bool, palette: CommandSuggestionPalette) -> NSAttributedString {
             let attr = NSMutableAttributedString(string: item.command, attributes: [
                 .font: selected ? rowFontSelected : rowFont,
-                .foregroundColor: NSColor.labelColor,
+                .foregroundColor: selected ? palette.rowTextSelected : palette.rowText,
             ])
             guard !item.matchedIndices.isEmpty else { return attr }
             let highlightAttrs: [NSAttributedString.Key: Any] = [
                 .font: rowFontBold,
-                .foregroundColor: RXNativeColor.accent,
+                .foregroundColor: palette.matchHighlight,
             ]
             // Fast path: coalesce contiguous matched ranges (always 1 call for prefix & substring).
             let utf16Len = attr.length

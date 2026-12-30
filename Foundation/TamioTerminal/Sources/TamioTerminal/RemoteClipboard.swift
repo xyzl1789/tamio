@@ -257,11 +257,7 @@ struct RemoteClipboardSettings: View {
         func sizeThatFits(_ proposal: ProposedViewSize, nsView: RemoteClipboardSettingsNSView, context _: Context) -> CGSize? {
             let width = max(240, proposal.width ?? 520)
             guard width.isFinite else { return nil }
-            let c = nsView.widthAnchor.constraint(equalToConstant: width)
-            c.priority = .init(999)
-            c.isActive = true
-            let h = nsView.fittingSize.height
-            c.isActive = false
+            let h = nsView.preferredHeight(forWidth: width)
             return CGSize(width: width, height: max(RX.formRowMinHeight, h))
         }
     }
@@ -269,17 +265,19 @@ struct RemoteClipboardSettings: View {
     @MainActor
     private final class RemoteClipboardSettingsNSView: NSView {
         private let toggle = NSSwitch()
+        private let titleText = ConfigLayout.tr("terminal.clipboard.setting.title", default: "Let programs copy to the clipboard")
+        private let descText = ConfigLayout.tr(
+            "terminal.clipboard.setting.description",
+            default: "Programs in the terminal, such as tmux and Neovim on a server, can put text on the clipboard with OSC 52. When this is off, each copy is blocked and Tamio offers to allow it once. Programs can never read the clipboard."
+        )
 
         override init(frame frameRect: NSRect) {
             super.init(frame: frameRect)
-            let title = NSTextField(labelWithString: ConfigLayout.tr("terminal.clipboard.setting.title", default: "Let programs copy to the clipboard"))
+            let title = NSTextField(labelWithString: titleText)
             title.font = RXNativeFont.body
             title.textColor = RXNativeColor.ink
 
-            let desc = NSTextField(wrappingLabelWithString: ConfigLayout.tr(
-                "terminal.clipboard.setting.description",
-                default: "Programs in the terminal, such as tmux and Neovim on a server, can put text on the clipboard with OSC 52. When this is off, each copy is blocked and Tamio offers to allow it once. Programs can never read the clipboard."
-            ))
+            let desc = NSTextField(wrappingLabelWithString: descText)
             desc.font = RXNativeFont.help
             desc.textColor = RXNativeColor.inkSecondary
             desc.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -309,6 +307,24 @@ struct RemoteClipboardSettings: View {
                 row.topAnchor.constraint(equalTo: topAnchor, constant: 12),
                 row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
             ])
+        }
+
+        /// Measures wrapped height without mutating active constraints inside
+        /// an AppKit layout pass (avoids `_postWindowNeedsUpdateConstraints` traps).
+        func preferredHeight(forWidth width: CGFloat) -> CGFloat {
+            let toggleWidth = max(28, toggle.intrinsicContentSize.width)
+            let textWidth = max(80, width - toggleWidth - RX.Space.s3)
+            let titleRect = (titleText as NSString).boundingRect(
+                with: CGSize(width: textWidth, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: RXNativeFont.body]
+            )
+            let descRect = (descText as NSString).boundingRect(
+                with: CGSize(width: textWidth, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: RXNativeFont.help]
+            )
+            return ceil(titleRect.height) + 3 + ceil(descRect.height) + 24
         }
 
         @available(*, unavailable)

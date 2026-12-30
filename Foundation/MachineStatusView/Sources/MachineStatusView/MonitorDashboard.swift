@@ -24,11 +24,16 @@ import TamioModule
         func sizeThatFits(_ proposal: ProposedViewSize, nsView: V, context _: Context) -> CGSize? {
             let width = proposal.width ?? nsView.fittingSize.width
             guard width.isFinite, width > 10 else { return nil }
-            let constraint = nsView.widthAnchor.constraint(equalToConstant: width)
-            constraint.priority = .init(999)
-            constraint.isActive = true
-            let height = max(1, nsView.fittingSize.height)
-            constraint.isActive = false
+            let height: CGFloat
+            if nsView.window != nil || abs(nsView.bounds.width - width) < 1.0 {
+                height = max(1, nsView.fittingSize.height)
+            } else {
+                let constraint = nsView.widthAnchor.constraint(equalToConstant: width)
+                constraint.priority = .init(999)
+                constraint.isActive = true
+                height = max(1, nsView.fittingSize.height)
+                constraint.isActive = false
+            }
             return CGSize(width: width, height: height)
         }
     }
