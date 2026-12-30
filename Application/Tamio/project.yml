@@ -26,7 +26,7 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "1.0.9"
+    MARKETING_VERSION: "1.1.0"
     # The build number is the version: Sparkle orders updates by it.
     CURRENT_PROJECT_VERSION: $(MARKETING_VERSION)
     DEVELOPMENT_TEAM: NCFNX3LJ83

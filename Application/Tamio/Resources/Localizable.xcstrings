@@ -6974,6 +6974,40 @@
         }
       }
     },
+    "Agents Tab & Version Management": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agents Tab & Version Management"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントタブとバージョン管理"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "에이전트 탭 및 버전 관리"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agents 标签页与版本管理"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agents 標籤頁與版本管理"
+          }
+        }
+      }
+    },
     "Agents have not run or changed anything here yet.": {
       "localizations": {
         "en": {
@@ -15497,6 +15531,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "全應用程式五語完整在地化"
+          }
+        }
+      }
+    },
+    "Complete Liquid Glass & Light Mode Contrast": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Complete Liquid Glass & Light Mode Contrast"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liquid Glass 完全展開とライトモードの視認性改善"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "전체 Liquid Glass 적용 및 라이트 모드 대비 개선"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全量 Liquid Glass 与浅色模式对比度修复"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全量 Liquid Glass 與淺色模式對比度修復"
           }
         }
       }
@@ -29282,6 +29350,40 @@
         }
       }
     },
+    "Full-width Liquid Glass section tabs keep server names untruncated on iPhone, paired with a gradient Agents Hero card, elevated Installed cards with copyable paths, and a 2-column Bento catalog.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full-width Liquid Glass section tabs keep server names untruncated on iPhone, paired with a gradient Agents Hero card, elevated Installed cards with copyable paths, and a 2-column Bento catalog."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone でサーバー名が途切れない全幅の Liquid Glass タブバー、グラデーションの Agents ヒーローカード、パスをコピーできるインストール済みカード、2 列 Bento カタログに刷新しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone에서 서버 이름이 잘리지 않는 전체 너비 Liquid Glass 탭 바, 그라데이션 Agents 히어로 카드, 경로 복사가 가능한 설치됨 카드, 2열 Bento 카탈로그로 새롭게 단장했습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone 端独立成行的液态玻璃标签栏让服务器标题完整显示，搭配渐变 Agents 概览卡、支持一键复制路径的已安装卡片以及 2 列 Bento 可安装网格。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone 端獨立成行的液態玻璃標籤列讓伺服器標題完整顯示，搭配漸層 Agents 概覽卡、支援一鍵複製路徑的已安裝卡片以及 2 欄 Bento 可安裝網格。"
+          }
+        }
+      }
+    },
     "GPU": {
       "localizations": {
         "en": {
@@ -32853,6 +32955,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "檢視應用程式狀態、開啟/關閉終端機、SFTP 檔案與監控分頁、跳轉頁面並調整安全偏好設定。"
+          }
+        }
+      }
+    },
+    "Inspect installed AI and Ops agents with 1-to-1 brand icons, install methods, Off PATH flags, and latest-version checks. Install, update, update all, or uninstall straight from a confirmed SSH terminal.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspect installed AI and Ops agents with 1-to-1 brand icons, install methods, Off PATH flags, and latest-version checks. Install, update, update all, or uninstall straight from a confirmed SSH terminal."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 対 1 の公式ブランドアイコンでインストール済みの AI・運用エージェント、インストール方式、PATH 外フラグ、最新バージョンを確認し、SSH ターミナルでインストール・更新・一括更新・アンインストールできます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1:1 공식 브랜드 아이콘으로 설치된 AI 및 운영 에이전트, 설치 방식, PATH 외 표시, 최신 버전을 확인하고 확인된 SSH 터미널에서 설치·업데이트·모두 업데이트·제거할 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过一一对应的官方品牌图标查看已安装的 AI 与运维 Agents、安装方式、未在 PATH 标记和最新版本检测，并支持经命令确认后在 SSH 终端中一键安装、更新、全部更新或卸载。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "透過一一對應的官方品牌圖示檢視已安裝的 AI 與運維 Agents、安裝方式、未在 PATH 標記與最新版本偵測，並支援經指令確認後在 SSH 終端機中一鍵安裝、更新、全部更新或卸載。"
           }
         }
       }
@@ -73086,6 +73222,40 @@
         }
       }
     },
+    "Upgraded the remaining macOS buttons and iOS density switcher to Liquid Glass and fixed macOS Light Mode contrast so active buttons and Picker pills stay crisp in every window state.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upgraded the remaining macOS buttons and iOS density switcher to Liquid Glass and fixed macOS Light Mode contrast so active buttons and Picker pills stay crisp in every window state."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "残っていた macOS のボタンと iOS の表示密度スイッチャーを Liquid Glass に統一し、ライトモードや非アクティブウィンドウでも選択ボタンやピッカーの文字がくっきり読めるよう修正しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "남아 있던 macOS 버튼과 iOS 보기 밀도 스위처를 Liquid Glass로 통일하고, 라이트 모드와 비활성 창에서도 선택된 버튼 및 피커 텍스트가 선명하게 보이도록 수정했습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "补齐 macOS 剩余旧按钮与 iOS 列表密度切换器的 Liquid Glass 样式，并修复 macOS 浅色模式及失焦窗口下选中按钮与 Picker 白字看不清的问题。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "補齊 macOS 剩餘舊按鈕與 iOS 列表密度切換器的 Liquid Glass 樣式，並修復 macOS 淺色模式及失焦視窗下選中按鈕與 Picker 白字看不清的問題。"
+          }
+        }
+      }
+    },
     "Upload": {
       "localizations": {
         "en": {
@@ -78931,6 +79101,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "iOS 26 Liquid Glass 按鈕與 AI 控制項"
+          }
+        }
+      }
+    },
+    "iOS 26 Liquid Glass Redesign": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS 26 Liquid Glass Redesign"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS 26 Liquid Glass リデザイン"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS 26 Liquid Glass 리디자인"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS 26 液态玻璃页面重构"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS 26 液態玻璃頁面重構"
           }
         }
       }

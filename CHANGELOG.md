@@ -13,6 +13,20 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-30
+
+### Added
+- **Magpie-inspired Agents tab with 1-to-1 brand icons and version management.** Added a 5th **Agents** tab on both macOS (`MonitorPage`) and iOS (`ServerDetailView`) covering 6 AI Agents (Claude Code, Codex CLI, OpenCode, Gemini CLI, Aider, OpenClaw) and 5 Ops Agents (Node Exporter, Beszel Agent, Komari Agent, Nezha Agent, Portainer Agent) with official bundled brand icons (`AgentIcons.xcassets`). Uses read-only SSH probing for installed binaries, versions, install methods (Official / npm / Homebrew / Docker), and `Off PATH` flags—deliberately omitting `ps` runtime scanning to avoid macOS GUI app false positives—pairs with client-side latest-version checks (npm / PyPI / GitHub Releases), and offers confirmed terminal **Install**, **Update**, **Update All**, **Uninstall**, copyable path chips, and 5-language localizations.
+
+### Changed
+- **iOS 26 Liquid Glass Bento redesign for the server detail Agents page.** Moved the 5-tab switcher into a dedicated interactive `UIGlassEffect` capsule bar beneath the navigation bar so server titles are never truncated, replaced the list with a gradient Hero overview card (overlapping brand-icon stack, scan/update controls), count-badged Liquid Glass filter capsules, elevated Installed cards with copyable path chips and inline actions, and a 2-column Bento catalog grid.
+- **Completed Liquid Glass rollout across remaining macOS and iOS controls.** Migrated the remaining legacy solid buttons (`TerminalPage` Zmodem/password/inspect buttons, `HomeOverviewDashboard` region pills, `MacDiagnosticLogView`, `UpdateCenter`, `MacAssistantPopovers`, `MacTerminalAIPanel`, `SnippetEditorSheet`, `MacTerminalFindBar`) and the iOS `ServersView` `UISegmentedControl` density switcher to Liquid Glass.
+
+### Fixed
+- **Fixed macOS Light Mode button and Picker label contrast.** Added translucent capsule fills and borders inside `NSGlassEffectView.contentView` for `RXNativeButton` and `RXMailPickerPillNSView` (using solid brand accent for default selected pills) so white text stays crisp in Light Mode, inactive windows, and offscreen captures while preserving native glass refraction.
+- **Fixed Agents scan stuck on error when opening before SSH connects.** Both platforms now observe `session.$phase` and automatically run the scan once connected.
+- **Removed Codex CLI white background and fixed `1em` SVG sizing.** Replaced `width="1em"`/`height="1em"` with explicit `24×24` dimensions so macOS `actool` compiles crisp vectors, and switched Codex CLI to a transparent mark on a soft indigo squircle for seamless Light and Dark Mode display.
+
 ## [1.0.9] - 2026-12-30
 
 ### Changed

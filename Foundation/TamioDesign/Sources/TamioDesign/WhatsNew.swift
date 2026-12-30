@@ -79,7 +79,7 @@ public struct WhatsNewRelease: Identifiable, Sendable {
 
 public enum WhatsNewCatalog {
     public static var currentAppVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.9"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.0"
     }
 
     public static func releaseNotesURL(for version: String = currentAppVersion) -> URL {
@@ -100,6 +100,36 @@ public enum WhatsNewCatalog {
 
     public static var releases: [WhatsNewRelease] {
         [
+            WhatsNewRelease(
+                version: "1.1.0",
+                releaseNotesURL: releaseNotesURL(for: "1.1.0"),
+                features: [
+                    WhatsNewFeature(
+                        id: "agents-tab-magpie-version-manager",
+                        symbol: "sparkles",
+                        tint: .indigo,
+                        title: String(localized: "Agents Tab & Version Management"),
+                        description: String(localized: "Inspect installed AI and Ops agents with 1-to-1 brand icons, install methods, Off PATH flags, and latest-version checks. Install, update, update all, or uninstall straight from a confirmed SSH terminal."),
+                        platform: .all
+                    ),
+                    WhatsNewFeature(
+                        id: "ios26-agents-bento-redesign",
+                        symbol: "square.grid.2x2.fill",
+                        tint: .blue,
+                        title: String(localized: "iOS 26 Liquid Glass Redesign"),
+                        description: String(localized: "Full-width Liquid Glass section tabs keep server names untruncated on iPhone, paired with a gradient Agents Hero card, elevated Installed cards with copyable paths, and a 2-column Bento catalog."),
+                        platform: .iOS
+                    ),
+                    WhatsNewFeature(
+                        id: "complete-liquid-glass-contrast",
+                        symbol: "circle.lefthalf.filled",
+                        tint: .teal,
+                        title: String(localized: "Complete Liquid Glass & Light Mode Contrast"),
+                        description: String(localized: "Upgraded the remaining macOS buttons and iOS density switcher to Liquid Glass and fixed macOS Light Mode contrast so active buttons and Picker pills stay crisp in every window state."),
+                        platform: .all
+                    ),
+                ]
+            ),
             WhatsNewRelease(
                 version: "1.0.9",
                 releaseNotesURL: releaseNotesURL(for: "1.0.9"),
