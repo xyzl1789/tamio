@@ -633,6 +633,7 @@ public enum RXNativeFont {
         private var selected = false
         private var hovered = false
         private var trackingArea: NSTrackingArea?
+        private let glassContent = NSView()
         private var glassView: NSView?
         private let usesNativeGlass: Bool
 
@@ -694,12 +695,14 @@ public enum RXNativeFont {
 
             let contentTarget: NSView
             if #available(macOS 26.0, *), usesNativeGlass {
-                let container = NSView()
-                container.wantsLayer = true
+                glassContent.wantsLayer = true
+                glassContent.layer?.cornerRadius = radius
+                glassContent.layer?.cornerCurve = .continuous
+                glassContent.layer?.masksToBounds = true
                 let gv = NSGlassEffectView()
                 gv.style = .regular
                 gv.cornerRadius = radius
-                gv.contentView = container
+                gv.contentView = glassContent
                 gv.translatesAutoresizingMaskIntoConstraints = false
                 addSubview(gv)
                 NSLayoutConstraint.activate([
@@ -709,7 +712,7 @@ public enum RXNativeFont {
                     gv.bottomAnchor.constraint(equalTo: bottomAnchor),
                 ])
                 glassView = gv
-                contentTarget = container
+                contentTarget = glassContent
             } else {
                 contentTarget = self
             }
@@ -794,13 +797,21 @@ public enum RXNativeFont {
         private func updateAppearance() {
             effectiveAppearance.performAsCurrentDrawingAppearance {
                 let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                let accent = item.tint ?? RXNativeColor.accentSolid
+                let accent = (item.tint == nil || item.tint == RXNativeColor.accent)
+                    ? RXNativeColor.accentSolid
+                    : (item.tint ?? RXNativeColor.accentSolid)
                 if #available(macOS 26.0, *), let gv = glassView as? NSGlassEffectView, usesNativeGlass {
                     layer?.backgroundColor = nil
                     layer?.borderColor = nil
                     layer?.borderWidth = 0
                     if selected {
+                        // Mirror the solid brand accent inside contentView so white
+                        // text stays crisp and matches RXNativeButton(.primary) even
+                        // when NSGlassEffectView desaturates (inactive/Light/offscreen).
                         gv.tintColor = accent
+                        glassContent.layer?.backgroundColor = accent.withAlphaComponent(isDark ? 0.88 : 0.92).cgColor
+                        glassContent.layer?.borderColor = NSColor.white.withAlphaComponent(isDark ? 0.24 : 0.30).cgColor
+                        glassContent.layer?.borderWidth = 0.5
                         iconView.contentTintColor = .white
                         titleLabel.textColor = .white
                         badgeBg.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.24).cgColor
@@ -809,6 +820,13 @@ public enum RXNativeFont {
                         gv.tintColor = hovered
                             ? (isDark ? NSColor.white.withAlphaComponent(0.14) : NSColor.black.withAlphaComponent(0.06))
                             : nil
+                        glassContent.layer?.backgroundColor = (hovered
+                            ? (isDark ? NSColor.white.withAlphaComponent(0.08) : NSColor.black.withAlphaComponent(0.04))
+                            : NSColor.clear).cgColor
+                        glassContent.layer?.borderColor = (isDark
+                            ? NSColor.white.withAlphaComponent(0.12)
+                            : NSColor.black.withAlphaComponent(0.08)).cgColor
+                        glassContent.layer?.borderWidth = 0.5
                         iconView.contentTintColor = item.tint ?? (hovered ? RXNativeColor.ink : RXNativeColor.inkSecondary)
                         titleLabel.textColor = hovered ? RXNativeColor.ink : RXNativeColor.inkSecondary
                         badgeBg.layer?.backgroundColor = RXNativeColor.ink.withAlphaComponent(0.08).cgColor
@@ -1006,6 +1024,8 @@ public enum RXNativeFont {
             glassStack.translatesAutoresizingMaskIntoConstraints = false
 
             glassContent.wantsLayer = true
+            glassContent.layer?.cornerCurve = .continuous
+            glassContent.layer?.masksToBounds = true
             glassContent.addSubview(glassStack)
             NSLayoutConstraint.activate([
                 glassStack.centerXAnchor.constraint(equalTo: glassContent.centerXAnchor),
@@ -1095,6 +1115,7 @@ public enum RXNativeFont {
             layer?.cornerRadius = r
             if #available(macOS 26.0, *), let gv = glassView as? NSGlassEffectView {
                 gv.cornerRadius = r
+                glassContent.layer?.cornerRadius = r
             }
             CATransaction.commit()
         }
@@ -1236,6 +1257,47 @@ public enum RXNativeFont {
                         nil
                     }
                     gv.tintColor = tint
+                    // Keep primary/tonal/destructive fills legible even when macOS 26
+                    // desaturates NSGlassEffectView (inactive windows, Light Mode,
+                    // or offscreen captures), while retaining native glass refraction.
+                    switch rxStyle {
+                    case .primary:
+                        let accent = customTint ?? RXNativeColor.accentSolid
+                        let fill = !isEnabled
+                            ? accent.withAlphaComponent(0.45)
+                            : (isPressed
+                                ? (accent.blended(withFraction: 0.16, of: .black) ?? accent)
+                                : (isHovered ? (accent.blended(withFraction: 0.10, of: .white) ?? accent) : accent))
+                        glassContent.layer?.backgroundColor = fill.withAlphaComponent(isEnabled ? (isDark ? 0.80 : 0.90) : 0.48).cgColor
+                        glassContent.layer?.borderColor = NSColor.white.withAlphaComponent(isDark ? 0.24 : 0.30).cgColor
+                        glassContent.layer?.borderWidth = 0.5
+                    case .secondary:
+                        let fill: NSColor = if let customTint {
+                            customTint.withAlphaComponent(!isEnabled ? 0.06 : (isPressed ? 0.20 : (isHovered ? 0.14 : 0.09)))
+                        } else {
+                            isPressed
+                                ? (isDark ? NSColor.white.withAlphaComponent(0.14) : NSColor.black.withAlphaComponent(0.08))
+                                : (isHovered
+                                    ? (isDark ? NSColor.white.withAlphaComponent(0.08) : NSColor.black.withAlphaComponent(0.04))
+                                    : (isDark ? NSColor.white.withAlphaComponent(0.05) : NSColor.white.withAlphaComponent(0.65)))
+                        }
+                        glassContent.layer?.backgroundColor = fill.cgColor
+                        glassContent.layer?.borderColor = (isDark ? NSColor.white.withAlphaComponent(0.14) : NSColor.black.withAlphaComponent(0.10)).cgColor
+                        glassContent.layer?.borderWidth = 0.5
+                    case .tonal:
+                        let base = customTint ?? RXNativeColor.accent
+                        glassContent.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.24 : 0.15).cgColor
+                        glassContent.layer?.borderColor = base.withAlphaComponent(isDark ? 0.32 : 0.22).cgColor
+                        glassContent.layer?.borderWidth = 0.5
+                    case .destructive:
+                        let base = customTint ?? RXNativeColor.danger
+                        glassContent.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.24 : 0.15).cgColor
+                        glassContent.layer?.borderColor = base.withAlphaComponent(isDark ? 0.32 : 0.24).cgColor
+                        glassContent.layer?.borderWidth = 0.5
+                    case .ghost:
+                        glassContent.layer?.backgroundColor = nil
+                        glassContent.layer?.borderWidth = 0
+                    }
                     gv.alphaValue = isEnabled ? 1.0 : 0.65
                     return
                 }

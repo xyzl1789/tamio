@@ -1469,17 +1469,12 @@ final class MacUpdateSheetViewController: NSViewController {
     }
 
     private func makePlainBtn(_ title: String, action: Selector) -> NSButton {
-        let b = NSButton(title: title, target: self, action: action)
-        b.isBordered = false
-        b.contentTintColor = RXNativeColor.inkSecondary
-        return b
+        RXNativeButton(title: title, style: .ghost, size: .small, target: self, action: action)
     }
 
     private func makeLinkBtn(_ title: String, url: URL) -> NSButton {
-        let b = NSButton(title: "\(title) ↗", target: self, action: #selector(onOpenLink(_:)))
-        b.isBordered = false
-        b.font = .systemFont(ofSize: 12, weight: .medium)
-        b.contentTintColor = RXNativeColor.accent
+        let b = RXNativeButton(title: "\(title) ↗", style: .ghost, size: .small, target: self, action: #selector(onOpenLink(_:)))
+        b.customTint = RXNativeColor.accent
         b.identifier = NSUserInterfaceItemIdentifier(url.absoluteString)
         return b
     }

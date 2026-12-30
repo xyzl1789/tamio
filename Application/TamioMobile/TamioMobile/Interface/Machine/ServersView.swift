@@ -641,10 +641,23 @@ private final class ServersHeroHeaderView: UICollectionReusableView {
     private let statusDot = UIView()
     private let headlineLabel = UILabel()
     private let subtitleLabel = UILabel()
-    private let modeControl = UISegmentedControl(items: [
-        UIImage(systemName: "square.grid.2x2")!,
-        UIImage(systemName: "list.bullet")!,
-    ])
+    private let modeCapsule: UIVisualEffectView = {
+        if #available(iOS 26.0, *) {
+            let glass = UIGlassEffect(style: .regular)
+            glass.isInteractive = true
+            let v = UIVisualEffectView(effect: glass)
+            v.cornerConfiguration = .capsule()
+            return v
+        }
+        let v = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
+        v.layer.cornerRadius = 16
+        v.layer.cornerCurve = .continuous
+        v.clipsToBounds = true
+        return v
+    }()
+    private let cardsModeBtn = UIButton(type: .system)
+    private let listModeBtn = UIButton(type: .system)
+    private var currentDisplayMode: ServersDisplayMode = .cards
     private let multiBtn = UIButton(type: .system)
 
     private let barTrack = UIView()
@@ -723,20 +736,38 @@ private final class ServersHeroHeaderView: UICollectionReusableView {
         textCol.spacing = 1.5
         textCol.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        modeControl.selectedSegmentIndex = 0
-        modeControl.apportionsSegmentWidthsByContent = false
-        modeControl.accessibilityLabel = String(localized: "Display Mode")
-        modeControl.imageForSegment(at: 0)?.accessibilityLabel = String(localized: "Cards")
-        modeControl.imageForSegment(at: 1)?.accessibilityLabel = String(localized: "List")
-        modeControl.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            self.onChangeMode?(self.modeControl.selectedSegmentIndex == 0 ? .cards : .list)
-        }, for: .valueChanged)
-        modeControl.translatesAutoresizingMaskIntoConstraints = false
-        modeControl.widthAnchor.constraint(equalToConstant: 78).isActive = true
-        modeControl.heightAnchor.constraint(equalToConstant: 32).isActive = true
-        modeControl.setContentHuggingPriority(.required, for: .horizontal)
-        modeControl.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let modeStack = UIStackView(arrangedSubviews: [cardsModeBtn, listModeBtn])
+        modeStack.axis = .horizontal
+        modeStack.distribution = .fillEqually
+        modeStack.spacing = 2
+        modeStack.translatesAutoresizingMaskIntoConstraints = false
+        modeCapsule.contentView.addSubview(modeStack)
+        modeCapsule.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            modeCapsule.widthAnchor.constraint(equalToConstant: 78),
+            modeCapsule.heightAnchor.constraint(equalToConstant: 32),
+            modeStack.leadingAnchor.constraint(equalTo: modeCapsule.contentView.leadingAnchor, constant: 2),
+            modeStack.trailingAnchor.constraint(equalTo: modeCapsule.contentView.trailingAnchor, constant: -2),
+            modeStack.topAnchor.constraint(equalTo: modeCapsule.contentView.topAnchor, constant: 2),
+            modeStack.bottomAnchor.constraint(equalTo: modeCapsule.contentView.bottomAnchor, constant: -2),
+        ])
+        cardsModeBtn.accessibilityLabel = String(localized: "Cards")
+        listModeBtn.accessibilityLabel = String(localized: "List")
+        cardsModeBtn.addAction(UIAction { [weak self] _ in
+            guard let self, self.currentDisplayMode != .cards else { return }
+            self.currentDisplayMode = .cards
+            self.updateModeButtons(animated: true)
+            self.onChangeMode?(.cards)
+        }, for: .touchUpInside)
+        listModeBtn.addAction(UIAction { [weak self] _ in
+            guard let self, self.currentDisplayMode != .list else { return }
+            self.currentDisplayMode = .list
+            self.updateModeButtons(animated: true)
+            self.onChangeMode?(.list)
+        }, for: .touchUpInside)
+        updateModeButtons(animated: false)
+        modeCapsule.setContentHuggingPriority(.required, for: .horizontal)
+        modeCapsule.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         var btnCfg = UIButton.Configuration.rxGlass()
         btnCfg.image = UIImage(systemName: "rectangle.stack.badge.plus")
@@ -760,7 +791,7 @@ private final class ServersHeroHeaderView: UICollectionReusableView {
         multiBtn.setContentHuggingPriority(.required, for: .horizontal)
         multiBtn.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        let controlsRow = UIStackView(arrangedSubviews: [modeControl, multiBtn])
+        let controlsRow = UIStackView(arrangedSubviews: [modeCapsule, multiBtn])
         controlsRow.axis = .horizontal
         controlsRow.alignment = .center
         controlsRow.spacing = 6
@@ -940,9 +971,9 @@ private final class ServersHeroHeaderView: UICollectionReusableView {
         offlineVal.rxSetNumericText("\(offline)", animated: animActive)
         offlineVal.textColor = offline > 0 ? .systemRed : .label
 
-        let targetIdx = mode == .cards ? 0 : 1
-        if modeControl.selectedSegmentIndex != targetIdx {
-            modeControl.selectedSegmentIndex = targetIdx
+        if currentDisplayMode != mode {
+            currentDisplayMode = mode
+            updateModeButtons(animated: animActive)
         }
         barTrack.isHidden = !liveEnabled
         applyColors()
@@ -957,6 +988,38 @@ private final class ServersHeroHeaderView: UICollectionReusableView {
             pills.append(.init(id: grp, title: grp, count: groupCounts[grp] ?? 0))
         }
         groupBar.configure(items: pills, selectedID: selectedGroup, animated: animActive)
+    }
+
+    private func updateModeButtons(animated: Bool) {
+        let apply = {
+            let items: [(UIButton, String, Bool)] = [
+                (self.cardsModeBtn, "square.grid.2x2", self.currentDisplayMode == .cards),
+                (self.listModeBtn, "list.bullet", self.currentDisplayMode == .list),
+            ]
+            for (btn, symbol, selected) in items {
+                var cfg = selected ? UIButton.Configuration.rxProminentGlass() : UIButton.Configuration.plain()
+                cfg.image = UIImage(
+                    systemName: symbol,
+                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: selected ? .semibold : .medium)
+                )
+                cfg.cornerStyle = .capsule
+                cfg.contentInsets = .zero
+                if selected {
+                    cfg.baseBackgroundColor = RXNativeColor.accentSolid
+                    cfg.baseForegroundColor = .white
+                } else {
+                    cfg.baseForegroundColor = .secondaryLabel
+                }
+                btn.configuration = cfg
+            }
+        }
+        if animated {
+            UIView.animate(withDuration: 0.2, delay: 0, usingSpringWithDamping: 0.84, initialSpringVelocity: 0, options: [.allowUserInteraction]) {
+                apply()
+            }
+        } else {
+            apply()
+        }
     }
 
     private func applyColors() {

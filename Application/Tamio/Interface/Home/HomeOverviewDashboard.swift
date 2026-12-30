@@ -1578,20 +1578,18 @@ final class HomeOverviewDashboardView: NSView {
             kpi4PillsStack.addArrangedSubview(kpiPill)
 
             let selected = (region.code == selectedRegionCode)
-            let btn = NSButton(title: "\(region.flag) \(region.displayName)  \(region.onlineCount)/\(region.totalCount)", target: self, action: #selector(onRegionPillClicked(_:)))
-            btn.isBordered = false
-            btn.font = .systemFont(ofSize: 11, weight: selected ? .semibold : .medium)
-            btn.contentTintColor = selected ? DashboardPalette.ink(isDark: isDark) : DashboardPalette.inkSecondary(isDark: isDark)
+            let btn = RXNativeButton(
+                title: "\(region.flag) \(region.displayName)  \(region.onlineCount)/\(region.totalCount)",
+                style: selected ? .tonal : .secondary,
+                size: .mini,
+                target: self,
+                action: #selector(onRegionPillClicked(_:))
+            )
+            btn.customHeight = 22
+            if selected {
+                btn.customTint = DashboardPalette.series2(isDark: isDark)
+            }
             btn.identifier = NSUserInterfaceItemIdentifier(region.code)
-            btn.wantsLayer = true
-            btn.layer?.cornerRadius = 11
-            btn.layer?.borderWidth = selected ? 1.0 : 0.6
-            btn.layer?.backgroundColor = selected
-                ? DashboardPalette.series2(isDark: isDark).withAlphaComponent(isDark ? 0.18 : 0.12).cgColor
-                : DashboardPalette.surfaceSunken(isDark: isDark).cgColor
-            btn.layer?.borderColor = selected
-                ? DashboardPalette.series2(isDark: isDark).withAlphaComponent(0.55).cgColor
-                : DashboardPalette.hairline(isDark: isDark).cgColor
             distPillsStack.addArrangedSubview(btn)
         }
     }

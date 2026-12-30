@@ -97,7 +97,7 @@ private final class MacHostScopePopoverNSView: NSView, NSSearchFieldDelegate, NS
     private var lastMachineSig = ""
     private var liveCancellable: AnyCancellable?
 
-    private let resetButton = NSButton(title: String(localized: "Reset to All"), target: nil, action: nil)
+    private let resetButton = RXNativeButton(title: String(localized: "Reset to All"), style: .tonal, size: .mini)
     private let chipsStack = NSStackView()
     private let searchField = NSSearchField()
     private let tableView = NSTableView()
@@ -124,10 +124,6 @@ private final class MacHostScopePopoverNSView: NSView, NSSearchFieldDelegate, NS
         title.font = RXNativeFont.bodyStrong
         title.textColor = RXNativeColor.ink
 
-        resetButton.bezelStyle = .inline
-        resetButton.isBordered = false
-        resetButton.font = .systemFont(ofSize: 11.5, weight: .medium)
-        resetButton.contentTintColor = RXNativeColor.accent
         resetButton.target = self
         resetButton.action = #selector(resetTapped)
 

@@ -102,10 +102,7 @@ final class SnippetEditorViewController: NSViewController, NSTextFieldDelegate {
         symbolGrid.spacing = 4
         symbolGrid.alignment = .leading
 
-        let moreBtn = NSButton(title: String(localized: "More Symbols…"), target: self, action: #selector(onMoreSymbols))
-        moreBtn.isBordered = false
-        moreBtn.contentTintColor = RXNativeColor.accent
-        moreBtn.font = RXNativeFont.caption
+        let moreBtn = RXNativeButton(title: String(localized: "More Symbols…"), style: .tonal, size: .small, target: self, action: #selector(onMoreSymbols))
 
         let codeScroll = NSScrollView()
         codeScroll.hasVerticalScroller = true

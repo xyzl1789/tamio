@@ -620,7 +620,7 @@ private final class TerminalLiveAIBannerNSView: NSView {
     private let dot = NSView()
     private let textLabel = NSTextField(wrappingLabelWithString: "")
     private let textScroll = NSScrollView()
-    private let inspectBtn = NSButton(title: String(localized: "Inspect"), target: nil, action: nil)
+    private let inspectBtn = RXNativeButton(title: String(localized: "Inspect"), style: .tonal, size: .mini)
     private var onInspect: (() -> Void)?
 
     override init(frame frameRect: NSRect) {
@@ -668,12 +668,6 @@ private final class TerminalLiveAIBannerNSView: NSView {
         textScroll.translatesAutoresizingMaskIntoConstraints = false
         textScroll.heightAnchor.constraint(lessThanOrEqualToConstant: 36).isActive = true
 
-        inspectBtn.isBordered = false
-        inspectBtn.font = .systemFont(ofSize: 11, weight: .semibold)
-        inspectBtn.contentTintColor = RXNativeColor.accent
-        inspectBtn.wantsLayer = true
-        inspectBtn.layer?.cornerRadius = 9
-        inspectBtn.layer?.backgroundColor = RXNativeColor.accent.withAlphaComponent(0.14).cgColor
         inspectBtn.target = self
         inspectBtn.action = #selector(onInspectTapped)
         inspectBtn.setContentHuggingPriority(.required, for: .horizontal)
@@ -819,11 +813,11 @@ private struct ZmodemTransferBanner: View {
             }
             if isFinished {
                 Button(String(localized: "Done"), action: onDismiss)
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.rx)
                     .controlSize(.small)
             } else {
                 Button(String(localized: "Cancel"), action: onCancel)
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.rx)
                     .controlSize(.small)
             }
         }
@@ -1179,9 +1173,10 @@ private struct TerminalPasswordPromptSheet: View {
                 Spacer()
                 Button("Cancel", role: .cancel, action: onCancel)
                     .keyboardShortcut(.cancelAction)
+                    .buttonStyle(.rx)
                 Button("Connect", action: submit)
                     .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.rxPrimary)
                     .disabled(password.isEmpty)
             }
             .padding(.top, 4)

@@ -304,18 +304,9 @@ private final class TerminalFindBarView: NSView, NSTextFieldDelegate {
         historyStack.isHidden = !empty || recents.isEmpty
         if !historyStack.isHidden {
             for (index, term) in recents.enumerated() {
-                let pill = NSButton(title: term, target: self, action: #selector(pickRecent(_:)))
+                let pill = RXNativeButton(title: term, style: .secondary, size: .mini, target: self, action: #selector(pickRecent(_:)))
                 pill.tag = index
-                pill.isBordered = false
-                pill.wantsLayer = true
-                pill.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
-                pill.contentTintColor = .secondaryLabelColor
-                pill.layer?.cornerRadius = 9
-                pill.layer?.backgroundColor = RXNativeColor.surface.withAlphaComponent(0.9).cgColor
-                pill.layer?.borderWidth = 0.5
-                pill.layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.12).cgColor
-                pill.translatesAutoresizingMaskIntoConstraints = false
-                pill.heightAnchor.constraint(equalToConstant: 20).isActive = true
+                pill.customHeight = 20
                 historyStack.addArrangedSubview(pill)
             }
         }

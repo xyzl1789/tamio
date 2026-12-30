@@ -58,13 +58,13 @@ final class MacDiagnosticLogNSView: NSView, NSSearchFieldDelegate {
     private let statusDot = NSView()
     private let statusStateLabel = NSTextField(labelWithString: "")
     private let statusMetaLabel = NSTextField(labelWithString: "")
-    private let errorPill = NSButton()
-    private let warningPill = NSButton()
+    private let errorPill = RXNativeButton(title: "", style: .destructive, size: .mini)
+    private let warningPill = RXNativeButton(title: "", style: .tonal, size: .mini)
     private let searchField = NSSearchField()
-    private let liveBtn = NSButton()
-    private let sortBtn = NSButton()
-    private let refreshBtn = NSButton()
-    private let actionsBtn = NSButton()
+    private let liveBtn = RXNativeButton(style: .secondary, systemImage: "pause.fill")
+    private let sortBtn = RXNativeButton(style: .secondary, systemImage: "arrow.up.arrow.down")
+    private let refreshBtn = RXNativeButton(style: .secondary, systemImage: "arrow.clockwise")
+    private let actionsBtn = RXNativeButton(style: .secondary, systemImage: "ellipsis")
     private let chipsStack = NSStackView()
     private let sourcePicker = RXMailCategoryPickerView(compact: true, scrollEnabled: false)
     private let card = RXNativeCardView()
@@ -333,36 +333,23 @@ final class MacDiagnosticLogNSView: NSView, NSSearchFieldDelegate {
         ])
     }
 
-    private func configureCountPill(_ button: NSButton, target: AnyObject, action: Selector) {
-        button.isBordered = false
-        button.wantsLayer = true
-        button.layer?.cornerRadius = 11
-        button.layer?.cornerCurve = .continuous
-        button.layer?.borderWidth = 0.75
-        button.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+    private func configureCountPill(_ button: RXNativeButton, target: AnyObject, action: Selector) {
+        button.customHeight = 22
         button.target = target
         button.action = action
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.heightAnchor.constraint(equalToConstant: 22).isActive = true
     }
 
-    private func configureIconBtn(_ button: NSButton, symbol: String, tip: String, action: Selector) {
+    private func configureIconBtn(_ button: RXNativeButton, symbol: String, tip: String, action: Selector) {
         button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)?
-            .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
-        button.isBordered = false
-        button.wantsLayer = true
-        button.layer?.cornerRadius = RX.controlHeight * 0.5
-        button.layer?.backgroundColor = RXNativeColor.ink.withAlphaComponent(0.07).cgColor
-        button.contentTintColor = RXNativeColor.ink
+            .withSymbolConfiguration(.init(pointSize: 12.5, weight: .medium))
+        button.customHeight = RX.controlHeight
+        button.horizontalPaddingOverride = 8
         button.toolTip = tip
-        button.target = self
+        button.target = targetSelf
         button.action = action
-        button.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            button.widthAnchor.constraint(equalToConstant: RX.controlHeight),
-            button.heightAnchor.constraint(equalToConstant: RX.controlHeight),
-        ])
     }
+
+    private var targetSelf: AnyObject { self }
 
     private func render() {
         let shown = model.filteredEntries
@@ -372,9 +359,6 @@ final class MacDiagnosticLogNSView: NSView, NSSearchFieldDelegate {
             statusPill.layer?.borderColor = RXNativeColor.hairline.cgColor
             statusPill.layer?.backgroundColor = RXNativeColor.surfaceSunken.withAlphaComponent(0.85).cgColor
             inspectorHairline.layer?.backgroundColor = RXNativeColor.hairline.cgColor
-            for btn in [liveBtn, sortBtn, refreshBtn, actionsBtn] {
-                btn.layer?.backgroundColor = RXNativeColor.ink.withAlphaComponent(0.07).cgColor
-            }
             let liveColor = model.liveFollow ? RXNativeColor.success : RXNativeColor.warning
             statusDot.layer?.backgroundColor = liveColor.cgColor
             statusStateLabel.stringValue = model.liveFollow ? String(localized: "Live") : String(localized: "Paused")
@@ -478,14 +462,12 @@ final class MacDiagnosticLogNSView: NSView, NSSearchFieldDelegate {
         }
     }
 
-    private func updateCountPill(_ button: NSButton, count: Int, label: String, tint: NSColor, active: Bool, isDark: Bool) {
+    private func updateCountPill(_ button: RXNativeButton, count: Int, label: String, tint: NSColor, active: Bool, isDark _: Bool) {
         button.isHidden = count <= 0
         guard count > 0 else { return }
-        button.title = "  ● \(count) \(label)  "
-        button.contentTintColor = tint
-        let alpha: CGFloat = active ? (isDark ? 0.28 : 0.18) : (isDark ? 0.14 : 0.09)
-        button.layer?.backgroundColor = tint.withAlphaComponent(alpha).cgColor
-        button.layer?.borderColor = (active ? tint.withAlphaComponent(0.55) : .clear).cgColor
+        button.title = "● \(count) \(label)"
+        button.customTint = tint
+        button.rxStyle = active ? .primary : .tonal
     }
 
     private func rebuildFilterChipsIfNeeded(isDark: Bool) {
@@ -499,15 +481,15 @@ final class MacDiagnosticLogNSView: NSView, NSSearchFieldDelegate {
             sub.removeFromSuperview()
         }
 
-        let addBtn = NSButton(title: "  + \(String(localized: "Add Filter"))  ", target: self, action: #selector(addFilterMenuTapped(_:)))
-        addBtn.isBordered = false
-        addBtn.wantsLayer = true
-        addBtn.font = .systemFont(ofSize: 12.5, weight: .medium)
-        addBtn.contentTintColor = RXNativeColor.accent
-        addBtn.layer?.cornerRadius = 13
-        addBtn.layer?.backgroundColor = RXNativeColor.accent.withAlphaComponent(isDark ? 0.22 : 0.13).cgColor
-        addBtn.translatesAutoresizingMaskIntoConstraints = false
-        addBtn.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        let addBtn = RXNativeButton(
+            title: String(localized: "Add Filter"),
+            style: .tonal,
+            size: .small,
+            systemImage: "plus",
+            target: self,
+            action: #selector(addFilterMenuTapped(_:))
+        )
+        addBtn.customHeight = 26
         chipsStack.addArrangedSubview(addBtn)
 
         for chip in chips {
@@ -516,27 +498,22 @@ final class MacDiagnosticLogNSView: NSView, NSSearchFieldDelegate {
             case let .subsystem(sub): (sub.localizedTitle, RXNativeColor.accent, sub.systemImage)
             case .stderrOnly: ("stderr", RXNativeColor.warning, "exclamationmark.triangle")
             }
-            let pill = NSButton(title: "  \(title)  ✕  ", target: self, action: #selector(removeChipTapped(_:)))
-            pill.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: 9.5, weight: .semibold))
-            pill.imagePosition = .imageLeading
-            pill.isBordered = false
-            pill.wantsLayer = true
-            pill.font = .systemFont(ofSize: 12, weight: .medium)
-            pill.contentTintColor = tint
-            pill.layer?.cornerRadius = 13
-            pill.layer?.backgroundColor = tint.withAlphaComponent(isDark ? 0.22 : 0.13).cgColor
+            let pill = RXNativeButton(
+                title: "\(title)  ✕",
+                style: .tonal,
+                size: .small,
+                systemImage: symbol,
+                target: self,
+                action: #selector(removeChipTapped(_:))
+            )
+            pill.customTint = tint
+            pill.customHeight = 26
             pill.identifier = NSUserInterfaceItemIdentifier(String(describing: chip))
-            pill.translatesAutoresizingMaskIntoConstraints = false
-            pill.heightAnchor.constraint(equalToConstant: 26).isActive = true
             chipsStack.addArrangedSubview(pill)
         }
 
         if model.filter.isActive {
-            let reset = NSButton(title: String(localized: "Reset"), target: self, action: #selector(resetFiltersTapped))
-            reset.isBordered = false
-            reset.font = .systemFont(ofSize: 11.5, weight: .medium)
-            reset.contentTintColor = RXNativeColor.inkSecondary
+            let reset = RXNativeButton(title: String(localized: "Reset"), style: .ghost, size: .small, target: self, action: #selector(resetFiltersTapped))
             chipsStack.addArrangedSubview(reset)
         }
     }
@@ -901,10 +878,10 @@ private final class MacDiagnosticLogInspectorNSView: NSView {
     private let tsLabel = NSTextField(labelWithString: "")
     private let closeBtn = NSButton()
     private let messageField = NSTextField(wrappingLabelWithString: "")
-    private let copyMsgBtn = NSButton(title: String(localized: "Copy"), target: nil, action: nil)
+    private let copyMsgBtn = RXNativeButton(title: String(localized: "Copy"), style: .secondary, size: .mini)
     private let metaStack = NSStackView()
     private let rawField = NSTextField(wrappingLabelWithString: "")
-    private let copyRawBtn = NSButton(title: String(localized: "Copy Raw Line"), target: nil, action: nil)
+    private let copyRawBtn = RXNativeButton(title: String(localized: "Copy Raw Line"), style: .secondary, size: .mini)
     private let filterSubBtn = RXNativeButton(title: "", style: .secondary, size: .small)
     private let filterLevelBtn = RXNativeButton(title: "", style: .secondary, size: .small)
     private let revealBtn = RXNativeButton(title: String(localized: "Reveal in Finder"), style: .secondary, size: .small)
@@ -1002,8 +979,6 @@ private final class MacDiagnosticLogInspectorNSView: NSView {
         let doc = InspectorFlippedView()
         doc.translatesAutoresizingMaskIntoConstraints = false
 
-        copyMsgBtn.bezelStyle = .recessed
-        copyMsgBtn.controlSize = .small
         copyMsgBtn.target = self
         copyMsgBtn.action = #selector(onCopyMessage)
 
@@ -1020,8 +995,6 @@ private final class MacDiagnosticLogInspectorNSView: NSView {
         metaStack.alignment = .leading
         metaStack.spacing = 0
 
-        copyRawBtn.bezelStyle = .recessed
-        copyRawBtn.controlSize = .small
         copyRawBtn.target = self
         copyRawBtn.action = #selector(onCopyRaw)
 

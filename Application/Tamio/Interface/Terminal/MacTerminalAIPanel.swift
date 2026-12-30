@@ -814,7 +814,7 @@ private final class MacAIPanelSubBarNSView: NSView {
     var onToggleSSHOps: (() -> Void)?
 
     private let check = NSButton(checkboxWithTitle: String(localized: "Auto-attach terminal screen"), target: nil, action: nil)
-    private let opsButton = NSButton(title: String(localized: "SSH Ops"), target: nil, action: nil)
+    private let opsButton = RXNativeButton(title: String(localized: "SSH Ops"), style: .tonal, size: .mini, systemImage: "terminal")
     private var showSSHOps = true
 
     override init(frame frameRect: NSRect) {
@@ -824,23 +824,10 @@ private final class MacAIPanelSubBarNSView: NSView {
         check.target = self
         check.action = #selector(checkToggled)
 
-        let img = NSImage(systemSymbolName: "terminal", accessibilityDescription: nil)
-        img?.isTemplate = true
-        opsButton.image = img
-        opsButton.imagePosition = .imageLeading
-        opsButton.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
-        opsButton.isBordered = false
-        opsButton.wantsLayer = true
-        opsButton.layer?.cornerRadius = 10
-        opsButton.font = .systemFont(ofSize: 10.5, weight: .semibold)
         opsButton.toolTip = String(localized: "Show live SSH commands and output inline")
         opsButton.target = self
         opsButton.action = #selector(opsTapped)
-        opsButton.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            opsButton.heightAnchor.constraint(equalToConstant: 20),
-            opsButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 70),
-        ])
+        opsButton.customHeight = 20
 
         let row = NSStackView(views: [check, NSView(), opsButton])
         row.orientation = .horizontal
@@ -870,10 +857,7 @@ private final class MacAIPanelSubBarNSView: NSView {
     }
 
     private func updateOpsStyle() {
-        opsButton.contentTintColor = showSSHOps ? RXNativeColor.accent : RXNativeColor.inkSecondary
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            opsButton.layer?.backgroundColor = (showSSHOps ? RXNativeColor.accent.withAlphaComponent(0.14) : NSColor.labelColor.withAlphaComponent(0.05)).cgColor
-        }
+        opsButton.rxStyle = showSSHOps ? .tonal : .secondary
     }
 
     @objc private func checkToggled() { onToggleAutoAttach?(check.state == .on) }
