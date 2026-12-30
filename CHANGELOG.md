@@ -13,6 +13,17 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+## [1.0.7] - 2026-12-30
+
+### Added
+- **Editable local and remote directory path bars in Files mode (#16).** Added an independent FileZilla-style address bar to each pane on macOS with direct typing/paste, Return to jump, `~` expansion on local panes, Tab directory autocomplete, per-pane MRU directory history persisted across launches, and clear error banners/border highlights for missing or unreadable paths.
+- **Dynamic remote directory path completion and DIR/FILE badges (#11).** Added `RemotePathCompleter` using a short-lived cached on-demand SFTP listing so typing `cd /opt/wz`, `ls ./logs/`, or `cat /etc/ng` merges real remote subdirectories (with trailing `/`) and files into the macOS suggestion popup alongside history matches.
+- **Theme-aware terminal ANSI syntax highlighting (#13).** Added `TerminalSyntaxHighlighter` (off by default, toggleable globally in Settings › Session or per session from the right-click menu) with Dracula, Tokyo Night, Catppuccin Mocha, Nord, and default light/dark palettes plus custom `keyword:#RRGGBB` rules. Highlights log levels, exceptions, timestamps, IPs/URLs, paths, and PIDs while skipping alt-screen TUI apps (`vim`, `htop`, `less`, `tmux`), preserving native ANSI colors, and leaving incomplete prompts untouched.
+- **Zmodem (`rz` / `sz`) file transfer support on macOS (#15).** Added lossless raw-byte channel hooks in `NSRemoteShell` and a pure-Swift `ZmodemEngine` (CRC-16/CRC-32, `ZDLE` escaping, `ZHEX`/`ZBIN`/`ZBIN32` framing) that detects `**\x18B00` (`sz` download) and `**\x18B01` (`rz` upload), opens `NSOpenPanel`/`NSSavePanel`, shows a live transfer progress banner with cancel support, and cleanly restores the shell prompt.
+
+### Fixed
+- **Fixed Tab- and arrow-completed SSH commands not being saved to command history (#11).** `CommandInputTracker` now recovers the executed command line from the active visible terminal prompt on Return when shell Tab completion or arrow history recall invalidated naive local line tracking (while continuing to suppress password prompts).
+
 ## [1.0.6] - 2026-12-30
 
 ### Added

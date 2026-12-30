@@ -83189,6 +83189,278 @@
           }
         }
       }
+    },
+    "Editable Path Bars in Files": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editable Path Bars in Files"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルモードの編集可能パスバー"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일 모드 편집 가능 경로 표시줄"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件模式可编辑路径地址栏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檔案模式可編輯路徑位址列"
+          }
+        }
+      }
+    },
+    "Each local and remote pane on macOS now has its own FileZilla-style directory address bar supporting direct typing, paste, Return jump, Tab completion, recent path history, and clear invalid-path errors.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each local and remote pane on macOS now has its own FileZilla-style directory address bar supporting direct typing, paste, Return jump, Tab completion, recent path history, and clear invalid-path errors."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS のローカル／リモート各ペインに FileZilla 風の独立したパスバーを追加しました。直接入力・貼り付け・Return での移動・Tab 補完・履歴・無効パスエラー表示に対応しています。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS의 로컬 및 원격 창마다 직접 입력, 붙여넣기, Return 이동, Tab 자동 완성, 최근 경로 기록, 잘못된 경로 오류 안내를 지원하는 FileZilla 스타일 주소 표시줄을 추가했습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 端本地与远程双栏各自新增 FileZilla 风格独立目录地址栏，支持直接输入、粘贴、回车跳转、Tab 目录补全、最近目录历史与清晰的无效路径错误提示。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 端本機與遠端雙欄各自新增 FileZilla 風格獨立目錄位址列，支援直接輸入、貼上、Enter 跳轉、Tab 目錄補全、最近目錄歷史與清晰的無效路徑錯誤提示。"
+          }
+        }
+      }
+    },
+    "Remote Path Completion & History Recovery": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Path Completion & History Recovery"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リモートパス補完と履歴記録の改善"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "원격 경로 자동 완성 및 기록 복구"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远端路径补全与历史记录恢复"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遠端路徑補全與歷史紀錄恢復"
+          }
+        }
+      }
+    },
+    "Commands finished with Tab or Up/Down arrows are now saved accurately from the prompt line, and macOS terminal suggestions now merge live remote SFTP directory and file completions with DIR/FILE badges.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Commands finished with Tab or Up/Down arrows are now saved accurately from the prompt line, and macOS terminal suggestions now merge live remote SFTP directory and file completions with DIR/FILE badges."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab 補完や上下キーで呼び出したコマンドもプロンプト行から正確に履歴へ保存されるようになり、macOS 端末の候補ポップアップに SFTP 経由のリモートディレクトリ／ファイル補完（DIR/FILE バッジ付き）が統合されました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab 완성이나 위/아래 화살표로 호출한 명령도 프롬프트 줄에서 정확히 기록되며, macOS 터미널 제안 팝업에 DIR/FILE 배지가 달린 실시간 SFTP 원격 경로 완성이 통합되었습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 Tab 补全或上下方向键调出的命令现在可从提示符行准确写入历史记录，macOS 终端联想列表同步合并来自远端 SFTP 缓存的目录与文件补全（带 DIR/FILE 徽标）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 Tab 補全或上下方向鍵叫出的指令現在可從提示字元行準確寫入歷史紀錄，macOS 終端機聯想列表同步合併來自遠端 SFTP 快取的目錄與檔案補全（帶 DIR/FILE 徽章）。"
+          }
+        }
+      }
+    },
+    "Theme-Aware Terminal Syntax Highlighting": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theme-Aware Terminal Syntax Highlighting"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テーマ連動ターミナル構文ハイライト"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "테마 연동 터미널 구문 강조"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主题联动终端语法高亮"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主題聯動終端機語法醒目提示"
+          }
+        }
+      }
+    },
+    "Added an opt-in ANSI output highlighter (Dracula, Tokyo Night, Catppuccin Mocha, Nord, and custom keywords) that highlights logs, exceptions, IPs, and paths while skipping full-screen TUI apps and existing ANSI colors.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added an opt-in ANSI output highlighter (Dracula, Tokyo Night, Catppuccin Mocha, Nord, and custom keywords) that highlights logs, exceptions, IPs, and paths while skipping full-screen TUI apps and existing ANSI colors."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dracula・Tokyo Night・Catppuccin Mocha・Nord およびカスタムキーワードに対応したオプトイン式 ANSI ハイライトを追加しました。TUI アプリや既存の ANSI カラーを壊さず、ログレベル・例外・IP・パスを見やすく着色します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dracula, Tokyo Night, Catppuccin Mocha, Nord 및 사용자 지정 키워드를 지원하는 선택형 ANSI 출력 강조를 추가했습니다. 전체 화면 TUI 앱과 기존 ANSI 색상은 건드리지 않고 로그, 예외, IP, 경로를 구분합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增默认关闭、可全局或单会话开关的 ANSI 语法高亮过滤层（内置 Dracula、Tokyo Night、Catppuccin Mocha、Nord 与自定义关键词规则），自动避开全屏 TUI 并保留原生 ANSI 颜色。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增預設關閉、可全域或單一工作階段開關的 ANSI 語法醒目提示過濾層（內建 Dracula、Tokyo Night、Catppuccin Mocha、Nord 與自訂關鍵字規則），自動避開全螢幕 TUI 並保留原生 ANSI 顏色。"
+          }
+        }
+      }
+    },
+    "Zmodem (rz / sz) File Transfers": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zmodem (rz / sz) File Transfers"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zmodem（rz / sz）ファイル転送"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zmodem (rz / sz) 파일 전송"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zmodem (rz / sz) 文件传输"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zmodem (rz / sz) 檔案傳輸"
+          }
+        }
+      }
+    },
+    "Added a pure-Swift Zmodem engine over lossless raw SSH bytes with CRC-16/CRC-32 support, macOS Open/Save pickers, a live progress banner, and clean cancellation.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added a pure-Swift Zmodem engine over lossless raw SSH bytes with CRC-16/CRC-32 support, macOS Open/Save pickers, a live progress banner, and clean cancellation."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "損失なしの生 SSH バイト列上で動作する純粋 Swift 製 Zmodem エンジンを追加しました。CRC-16/CRC-32、macOS ファイル選択／保存ダイアログ、進捗バナー、キャンセルに対応します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "무손실 원시 SSH 바이트 스트림에서 동작하는 순수 Swift Zmodem 엔진을 추가했습니다. CRC-16/CRC-32, macOS 열기/저장 대화상자, 실시간 진행 배너, 취소를 지원합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "基于无损 SSH 原始字节通道新增纯 Swift 实现的 Zmodem 协议引擎，支持 CRC-16/CRC-32、macOS 打开/保存面板、实时进度条横幅与安全取消。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "基於無損 SSH 原始位元組通道新增純 Swift 實作的 Zmodem 協定引擎，支援 CRC-16/CRC-32、macOS 開啟/儲存面板、即時進度條橫幅與安全取消。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

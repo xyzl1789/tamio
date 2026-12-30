@@ -79,7 +79,7 @@ public struct WhatsNewRelease: Identifiable, Sendable {
 
 public enum WhatsNewCatalog {
     public static var currentAppVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.6"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.7"
     }
 
     public static func releaseNotesURL(for version: String = currentAppVersion) -> URL {
@@ -100,6 +100,44 @@ public enum WhatsNewCatalog {
 
     public static var releases: [WhatsNewRelease] {
         [
+            WhatsNewRelease(
+                version: "1.0.7",
+                releaseNotesURL: releaseNotesURL(for: "1.0.7"),
+                features: [
+                    WhatsNewFeature(
+                        id: "files-editable-path-bars",
+                        symbol: "folder.badge.gearshape",
+                        tint: .blue,
+                        title: String(localized: "Editable Path Bars in Files"),
+                        description: String(localized: "Each local and remote pane on macOS now has its own FileZilla-style directory address bar supporting direct typing, paste, Return jump, Tab completion, recent path history, and clear invalid-path errors."),
+                        platform: .all
+                    ),
+                    WhatsNewFeature(
+                        id: "remote-path-completion-and-history-fix",
+                        symbol: "text.magnifyingglass",
+                        tint: .indigo,
+                        title: String(localized: "Remote Path Completion & History Recovery"),
+                        description: String(localized: "Commands finished with Tab or Up/Down arrows are now saved accurately from the prompt line, and macOS terminal suggestions now merge live remote SFTP directory and file completions with DIR/FILE badges."),
+                        platform: .all
+                    ),
+                    WhatsNewFeature(
+                        id: "terminal-ansi-syntax-highlighting",
+                        symbol: "paintpalette.fill",
+                        tint: .purple,
+                        title: String(localized: "Theme-Aware Terminal Syntax Highlighting"),
+                        description: String(localized: "Added an opt-in ANSI output highlighter (Dracula, Tokyo Night, Catppuccin Mocha, Nord, and custom keywords) that highlights logs, exceptions, IPs, and paths while skipping full-screen TUI apps and existing ANSI colors."),
+                        platform: .all
+                    ),
+                    WhatsNewFeature(
+                        id: "zmodem-rz-sz-transfer",
+                        symbol: "arrow.up.arrow.down.circle.fill",
+                        tint: .teal,
+                        title: String(localized: "Zmodem (rz / sz) File Transfers"),
+                        description: String(localized: "Added a pure-Swift Zmodem engine over lossless raw SSH bytes with CRC-16/CRC-32 support, macOS Open/Save pickers, a live progress banner, and clean cancellation."),
+                        platform: .all
+                    ),
+                ]
+            ),
             WhatsNewRelease(
                 version: "1.0.6",
                 releaseNotesURL: releaseNotesURL(for: "1.0.6"),
