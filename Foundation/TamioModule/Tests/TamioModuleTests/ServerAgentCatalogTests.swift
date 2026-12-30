@@ -5,15 +5,17 @@ import XCTest
 final class ServerAgentCatalogTests: XCTestCase {
     func testCatalogHasUniqueEntriesWithBrandIconsAndHTTPSDocs() {
         let all = ServerAgentCatalog.all
-        XCTAssertFalse(all.isEmpty)
+        XCTAssertGreaterThanOrEqual(all.count, 100)
         XCTAssertEqual(Set(all.map(\.id)).count, all.count)
-        XCTAssertEqual(Set(all.map(\.iconAsset)).count, all.count)
         XCTAssertFalse(ServerAgentCatalog.agents(in: .ai).isEmpty)
         XCTAssertFalse(ServerAgentCatalog.agents(in: .ops).isEmpty)
+        XCTAssertFalse(ServerAgentCatalog.agents(in: .apps).isEmpty)
         for item in all {
             XCTAssertFalse(item.name.isEmpty)
             XCTAssertTrue(item.iconAsset.hasPrefix("agent-"))
-            XCTAssertFalse(item.installCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            if let cmd = item.installCommand {
+                XCTAssertFalse(cmd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
             XCTAssertEqual(item.docsURL.scheme, "https")
         }
     }

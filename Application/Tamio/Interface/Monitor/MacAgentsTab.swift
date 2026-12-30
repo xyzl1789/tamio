@@ -18,6 +18,7 @@ final class MacAgentsViewController: NSViewController {
         case all
         case ai
         case ops
+        case apps
     }
 
     private var session: MonitorSession
@@ -162,6 +163,7 @@ final class MacAgentsViewController: NSViewController {
             RXMailPickerItem(id: Filter.all.rawValue, title: String(localized: "All"), systemImage: "square.grid.2x2", tint: RXNativeColor.accent, showsTitleWhenUnselected: true),
             RXMailPickerItem(id: Filter.ai.rawValue, title: String(localized: "AI Agents"), systemImage: "sparkles", tint: RXNativeColor.accent, showsTitleWhenUnselected: true),
             RXMailPickerItem(id: Filter.ops.rawValue, title: String(localized: "Ops Agents"), systemImage: "server.rack", tint: RXNativeColor.series2, showsTitleWhenUnselected: true),
+            RXMailPickerItem(id: Filter.apps.rawValue, title: String(localized: "Desktop & IDE"), systemImage: "macwindow", tint: RXNativeColor.inkSecondary, showsTitleWhenUnselected: true),
         ]
         filterPicker.configure(items: items, selectedID: filter.rawValue, animated: animated)
     }
@@ -173,7 +175,8 @@ final class MacAgentsViewController: NSViewController {
     @objc private func onUpdateAllTapped() {
         let upgradable = statuses.filter { $0.hasUpdate }
         guard !upgradable.isEmpty else { return }
-        let combined = upgradable.map(\.updateCommand).joined(separator: " && ")
+        let combined = upgradable.compactMap(\.updateCommand).joined(separator: " && ")
+        guard !combined.isEmpty else { return }
         let names = upgradable.map(\.descriptor.name).joined(separator: ", ")
         confirmCommand(
             title: String(localized: "Update \(upgradable.count) agents on \(session.machine.name)?"),
@@ -230,9 +233,10 @@ final class MacAgentsViewController: NSViewController {
         }
 
         let visibleCategories: Set<ServerAgentCategory> = switch filter {
-        case .all: [.ai, .ops]
+        case .all: [.ai, .ops, .apps]
         case .ai: [.ai]
         case .ops: [.ops]
+        case .apps: [.apps]
         }
         let filtered = statuses.filter { visibleCategories.contains($0.descriptor.category) }
         let installed = filtered.filter(\.isInstalled)
@@ -267,9 +271,10 @@ final class MacAgentsViewController: NSViewController {
         }
 
         let orderedCats: [ServerAgentCategory] = switch filter {
-        case .all: [.ai, .ops]
+        case .all: [.ai, .ops, .apps]
         case .ai: [.ai]
         case .ops: [.ops]
+        case .apps: [.apps]
         }
         for category in orderedCats {
             let available = filtered.filter { !$0.isInstalled && $0.descriptor.category == category }
@@ -355,21 +360,29 @@ final class MacAgentsViewController: NSViewController {
     private func handlePrimaryAction(_ status: ServerAgentStatus) {
         let desc = status.descriptor
         if status.isInstalled {
+            guard let cmd = status.updateCommand else {
+                NSWorkspace.shared.open(desc.docsURL)
+                return
+            }
             var lines = [String(localized: "This opens a new SSH terminal session and runs the update command matching how this agent was installed.")]
             if let note = desc.installNote { lines.append(note) }
             confirmCommand(
                 title: String(localized: "Update \(desc.name) on \(session.machine.name)?"),
                 message: lines.joined(separator: "\n\n"),
-                command: status.updateCommand,
+                command: cmd,
                 primaryTitle: String(localized: "Run in Terminal")
             )
         } else {
+            guard let cmd = desc.installCommand else {
+                NSWorkspace.shared.open(desc.docsURL)
+                return
+            }
             var lines = [String(localized: "This opens a new SSH terminal session and runs the official install command.")]
             if let note = desc.installNote { lines.append(note) }
             confirmCommand(
                 title: String(localized: "Install \(desc.name) on \(session.machine.name)?"),
                 message: lines.joined(separator: "\n\n"),
-                command: desc.installCommand,
+                command: cmd,
                 primaryTitle: String(localized: "Run in Terminal")
             )
         }
@@ -600,9 +613,19 @@ private final class MacAgentRowView: NSView {
         let actionStyle: RXNativeButtonStyle
         let actionIcon: String
         if !status.isInstalled {
-            actionTitle = String(localized: "Install")
-            actionStyle = .primary
-            actionIcon = "arrow.down.circle"
+            if desc.installCommand != nil {
+                actionTitle = String(localized: "Install")
+                actionStyle = .primary
+                actionIcon = "arrow.down.circle"
+            } else {
+                actionTitle = String(localized: "Site")
+                actionStyle = .secondary
+                actionIcon = "arrow.up.right"
+            }
+        } else if status.updateCommand == nil {
+            actionTitle = String(localized: "Site")
+            actionStyle = .secondary
+            actionIcon = "arrow.up.right"
         } else if status.hasUpdate {
             actionTitle = String(localized: "Update")
             actionStyle = .primary
@@ -620,6 +643,7 @@ private final class MacAgentRowView: NSView {
             target: self,
             action: #selector(primaryTapped)
         )
+        actionBtn.widthAnchor.constraint(greaterThanOrEqualToConstant: 86).isActive = true
         rightButtons.append(actionBtn)
 
         let buttons = NSStackView(views: rightButtons)

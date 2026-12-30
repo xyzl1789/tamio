@@ -140,6 +140,9 @@ final class ServerDetailViewController: UIViewController {
         setupToolbar()
         refreshTitle()
         bindStores()
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
+            self.updateTabButtons(animated: false)
+        }
         syncSession()
     }
 
@@ -319,30 +322,35 @@ final class ServerDetailViewController: UIViewController {
     }
 
     private func updateTabButtons(animated: Bool) {
+        let isDark = traitCollection.userInterfaceStyle == .dark
         let apply = {
             for item in SectionTab.allCases {
                 guard let btn = self.tabButtons[item] else { continue }
                 let selected = (item == self.selectedTab)
                 let symCfg = UIImage.SymbolConfiguration(pointSize: 13.5, weight: selected ? .semibold : .regular)
-                var cfg = selected ? UIButton.Configuration.rxProminentGlass() : UIButton.Configuration.plain()
+                var cfg = UIButton.Configuration.plain()
                 cfg.image = UIImage(systemName: item.systemImage, withConfiguration: symCfg)
                 cfg.imagePlacement = .top
                 cfg.imagePadding = 2
                 cfg.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 2, bottom: 5, trailing: 2)
                 cfg.cornerStyle = .capsule
                 cfg.title = item.accessibilityTitle
-                if selected {
-                    cfg.baseBackgroundColor = RXNativeColor.accentSolid
-                    cfg.baseForegroundColor = .white
-                } else {
-                    cfg.baseForegroundColor = .secondaryLabel
-                }
+                cfg.baseForegroundColor = selected ? .label : .secondaryLabel
                 cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
                     var out = incoming
                     out.font = .systemFont(ofSize: 10, weight: selected ? .semibold : .medium)
                     return out
                 }
                 btn.configuration = cfg
+                btn.layer.cornerRadius = 19
+                btn.layer.cornerCurve = .continuous
+                btn.backgroundColor = selected
+                    ? (isDark ? UIColor.white.withAlphaComponent(0.16) : UIColor.white.withAlphaComponent(0.92))
+                    : .clear
+                btn.layer.shadowColor = UIColor.black.cgColor
+                btn.layer.shadowOpacity = (selected && !isDark) ? 0.08 : 0
+                btn.layer.shadowRadius = 4
+                btn.layer.shadowOffset = CGSize(width: 0, height: 1)
             }
         }
         if animated {
@@ -1837,11 +1845,11 @@ private final class MobileContainerCell: UITableViewCell {
     }
 }
 
-// MARK: - Agents Tab (iOS 26 Liquid Glass Bento Redesign)
+// MARK: - Agents Tab (Native iOS 26 App Store & Settings Aesthetic)
 
 @MainActor
 private final class MobileAgentsViewController: UIViewController {
-    private enum Filter: Int { case all, ai, ops }
+    private enum Filter: Int { case all, ai, ops, apps }
 
     private var session: MonitorSession
     private var machineID: RDMachine.ID
@@ -1857,9 +1865,25 @@ private final class MobileAgentsViewController: UIViewController {
     private let scrollView = UIScrollView()
     private let refreshControl = UIRefreshControl()
     private let contentStack = UIStackView()
-    private let heroCard = AgentHeroCardView()
-    private let filterRow = UIStackView()
+    private let filterCapsule: UIVisualEffectView = {
+        if #available(iOS 26.0, *) {
+            let glass = UIGlassEffect(style: .regular)
+            glass.isInteractive = true
+            let v = UIVisualEffectView(effect: glass)
+            v.cornerConfiguration = .capsule()
+            return v
+        }
+        let v = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
+        v.layer.cornerRadius = 19
+        v.layer.cornerCurve = .continuous
+        v.clipsToBounds = true
+        return v
+    }()
     private var filterButtons: [Filter: UIButton] = [:]
+    private let summaryLabel = UILabel()
+    private let spinner = UIActivityIndicatorView(style: .medium)
+    private let refreshButton = UIButton(type: .system)
+    private let updateAllButton = UIButton(type: .system)
     private let sectionsStack = UIStackView()
 
     init(session: MonitorSession, machineID: RDMachine.ID) {
@@ -1912,55 +1936,91 @@ private final class MobileAgentsViewController: UIViewController {
         }, for: .valueChanged)
         scrollView.refreshControl = refreshControl
 
-        contentStack.axis = .vertical
-        contentStack.spacing = 16
-        contentStack.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.addSubview(contentStack)
-
-        heroCard.onRefresh = { [weak self] in
-            Task { await self?.refresh(forceLatest: true) }
-        }
-        heroCard.onUpdateAll = { [weak self] in
-            self?.confirmUpdateAll()
-        }
-
-        let filterScroll = UIScrollView()
-        filterScroll.showsHorizontalScrollIndicator = false
-        filterScroll.clipsToBounds = false
-        filterRow.axis = .horizontal
-        filterRow.alignment = .center
-        filterRow.spacing = 8
-        filterRow.translatesAutoresizingMaskIntoConstraints = false
-        filterScroll.addSubview(filterRow)
+        // Compact neutral iOS 26 segmented glass filter capsule.
+        let filterStack = UIStackView()
+        filterStack.axis = .horizontal
+        filterStack.distribution = .fillEqually
+        filterStack.spacing = 2
+        filterStack.translatesAutoresizingMaskIntoConstraints = false
+        filterCapsule.contentView.addSubview(filterStack)
+        filterCapsule.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            filterRow.leadingAnchor.constraint(equalTo: filterScroll.contentLayoutGuide.leadingAnchor),
-            filterRow.trailingAnchor.constraint(equalTo: filterScroll.contentLayoutGuide.trailingAnchor),
-            filterRow.topAnchor.constraint(equalTo: filterScroll.contentLayoutGuide.topAnchor),
-            filterRow.bottomAnchor.constraint(equalTo: filterScroll.contentLayoutGuide.bottomAnchor),
-            filterRow.heightAnchor.constraint(equalTo: filterScroll.frameLayoutGuide.heightAnchor),
+            filterCapsule.heightAnchor.constraint(equalToConstant: 36),
+            filterStack.leadingAnchor.constraint(equalTo: filterCapsule.contentView.leadingAnchor, constant: 3),
+            filterStack.trailingAnchor.constraint(equalTo: filterCapsule.contentView.trailingAnchor, constant: -3),
+            filterStack.topAnchor.constraint(equalTo: filterCapsule.contentView.topAnchor, constant: 3),
+            filterStack.bottomAnchor.constraint(equalTo: filterCapsule.contentView.bottomAnchor, constant: -3),
         ])
 
-        for target in [Filter.all, .ai, .ops] {
+        for target in [Filter.all, .ai, .ops, .apps] {
             let btn = UIButton(type: .system)
             btn.addAction(UIAction { [weak self] _ in
                 guard let self, self.filter != target else { return }
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                UISelectionFeedbackGenerator().selectionChanged()
                 self.filter = target
                 self.updateFilterButtons(animated: true)
                 self.rebuildSections(animated: true)
             }, for: .touchUpInside)
-            btn.setContentHuggingPriority(.required, for: .horizontal)
-            btn.setContentCompressionResistancePriority(.required, for: .horizontal)
             filterButtons[target] = btn
-            filterRow.addArrangedSubview(btn)
+            filterStack.addArrangedSubview(btn)
         }
 
-        sectionsStack.axis = .vertical
-        sectionsStack.spacing = 20
+        // Quiet inline status + iOS 26 Liquid Glass refresh / update-all actions.
+        summaryLabel.font = .preferredFont(forTextStyle: .footnote)
+        summaryLabel.textColor = .secondaryLabel
+        summaryLabel.numberOfLines = 0
 
-        contentStack.addArrangedSubview(heroCard)
-        contentStack.addArrangedSubview(filterScroll)
+        spinner.transform = CGAffineTransform(scaleX: 0.72, y: 0.72)
+        spinner.hidesWhenStopped = true
+
+        var refCfg = UIButton.Configuration.rxGlass()
+        refCfg.image = UIImage(systemName: "arrow.clockwise", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12.5, weight: .semibold))
+        refCfg.baseForegroundColor = .label
+        refCfg.cornerStyle = .capsule
+        refCfg.contentInsets = .zero
+        refreshButton.configuration = refCfg
+        refreshButton.accessibilityLabel = String(localized: "Refresh")
+        refreshButton.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            refreshButton.widthAnchor.constraint(equalToConstant: 30),
+            refreshButton.heightAnchor.constraint(equalToConstant: 30),
+        ])
+        refreshButton.addAction(UIAction { [weak self] _ in
+            Task { await self?.refresh(forceLatest: true) }
+        }, for: .touchUpInside)
+
+        var upCfg = UIButton.Configuration.rxProminentGlass()
+        upCfg.cornerStyle = .capsule
+        upCfg.buttonSize = .mini
+        upCfg.baseBackgroundColor = RXNativeColor.accent
+        upCfg.baseForegroundColor = .white
+        upCfg.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12)
+        updateAllButton.configuration = upCfg
+        updateAllButton.isHidden = true
+        updateAllButton.addAction(UIAction { [weak self] _ in
+            self?.confirmUpdateAll()
+        }, for: .touchUpInside)
+
+        let metaRow = UIStackView(arrangedSubviews: [summaryLabel, UIView(), updateAllButton, spinner, refreshButton])
+        metaRow.axis = .horizontal
+        metaRow.alignment = .center
+        metaRow.spacing = 6
+        metaRow.layoutMargins = UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 2)
+        metaRow.isLayoutMarginsRelativeArrangement = true
+
+        let headerStack = UIStackView(arrangedSubviews: [filterCapsule, metaRow])
+        headerStack.axis = .vertical
+        headerStack.spacing = 10
+
+        sectionsStack.axis = .vertical
+        sectionsStack.spacing = 22
+
+        contentStack.axis = .vertical
+        contentStack.spacing = 14
+        contentStack.translatesAutoresizingMaskIntoConstraints = false
+        contentStack.addArrangedSubview(headerStack)
         contentStack.addArrangedSubview(sectionsStack)
+        scrollView.addSubview(contentStack)
 
         view.addSubview(scrollView)
         NSLayoutConstraint.activate([
@@ -1972,9 +2032,13 @@ private final class MobileAgentsViewController: UIViewController {
             contentStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: 16),
             contentStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -16),
             contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 10),
-            contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -28),
+            contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -96),
             contentStack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -32),
         ])
+
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
+            self.updateFilterButtons(animated: false)
+        }
 
         rebuildUI()
         Task { await refresh() }
@@ -1986,20 +2050,20 @@ private final class MobileAgentsViewController: UIViewController {
             return
         }
         guard session.phase == .connected else {
-            rebuildHero()
+            updateSummary()
             refreshControl.endRefreshing()
             return
         }
         loading = true
-        rebuildHero()
+        updateSummary()
         defer {
             loading = false
             refreshControl.endRefreshing()
-            rebuildHero()
+            updateSummary()
         }
         guard let output = await session.run(ServerAgentProbe.command(), timeout: 20) else {
             if !hasLoaded {
-                rebuildHero(errorText: String(localized: "Could not scan agents right now."))
+                summaryLabel.text = String(localized: "Could not scan agents right now.")
             }
             return
         }
@@ -2020,80 +2084,83 @@ private final class MobileAgentsViewController: UIViewController {
     }
 
     private func rebuildUI() {
-        rebuildHero()
         updateFilterButtons(animated: false)
+        updateSummary()
         rebuildSections(animated: false)
     }
 
-    private func rebuildHero(errorText: String? = nil) {
-        let installed = statuses.filter(\.isInstalled)
-        let updatesCount = installed.filter(\.hasUpdate).count
-        let host = session.status.system.hostname
-        let osName = session.status.system.releaseName
-        let hostLine: String
-        if let errorText {
-            hostLine = errorText
-        } else if !hasLoaded {
-            hostLine = session.phase == .connected
-                ? String(localized: "Scanning server…")
-                : String(localized: "Waiting for SSH connection…")
-        } else if !host.isEmpty && !osName.isEmpty {
-            hostLine = "\(host) · \(osName)"
-        } else if !osName.isEmpty {
-            hostLine = osName
+    private func updateSummary() {
+        let totalInstalled = statuses.filter(\.isInstalled).count
+        let updatesCount = statuses.filter(\.hasUpdate).count
+
+        if loading {
+            spinner.startAnimating()
+            refreshButton.isHidden = true
         } else {
-            hostLine = TamioStore.shared.machineGroup[machineID].name
+            spinner.stopAnimating()
+            refreshButton.isHidden = false
         }
 
-        heroCard.configure(
-            installedCount: installed.count,
-            totalCount: statuses.count,
-            updatesCount: updatesCount,
-            installedIcons: installed.prefix(4).map(\.descriptor.iconAsset),
-            subtitle: hostLine,
-            isScanning: loading,
-            hasLoaded: hasLoaded
-        )
+        if !hasLoaded {
+            summaryLabel.text = session.phase == .connected
+                ? String(localized: "Scanning server…")
+                : String(localized: "Waiting for SSH connection…")
+        } else if totalInstalled == 0 {
+            summaryLabel.text = String(localized: "No agents installed · Install below")
+        } else if updatesCount > 0 {
+            summaryLabel.text = String(localized: "\(totalInstalled) installed · \(updatesCount) update available")
+        } else {
+            summaryLabel.text = String(localized: "\(totalInstalled) installed · All up to date")
+        }
+
+        updateAllButton.isHidden = updatesCount == 0
+        if updatesCount > 0, var cfg = updateAllButton.configuration {
+            cfg.title = String(localized: "Update All (\(updatesCount))")
+            cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+                var out = incoming
+                out.font = .systemFont(ofSize: 12, weight: .semibold)
+                return out
+            }
+            updateAllButton.configuration = cfg
+        }
     }
 
     private func updateFilterButtons(animated: Bool) {
-        let aiCount = statuses.filter { $0.descriptor.category == .ai }.count
-        let opsCount = statuses.filter { $0.descriptor.category == .ops }.count
-        let defs: [(Filter, String, String)] = [
-            (.all, "\(String(localized: "All")) · \(statuses.count)", "square.grid.2x2"),
-            (.ai, "\(String(localized: "AI Agents")) · \(aiCount)", "sparkles"),
-            (.ops, "\(String(localized: "Ops Agents")) · \(opsCount)", "server.rack"),
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        let defs: [(Filter, String)] = [
+            (.all, String(localized: "All")),
+            (.ai, "AI"),
+            (.ops, String(localized: "Ops")),
+            (.apps, String(localized: "Apps")),
         ]
         let apply = {
-            for (target, title, symbol) in defs {
+            for (target, title) in defs {
                 guard let btn = self.filterButtons[target] else { continue }
                 let selected = (self.filter == target)
-                var cfg = selected ? UIButton.Configuration.rxProminentGlass() : UIButton.Configuration.rxGlass()
+                var cfg = UIButton.Configuration.plain()
                 cfg.title = title
-                cfg.image = UIImage(
-                    systemName: symbol,
-                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 11.5, weight: selected ? .semibold : .medium)
-                )
-                cfg.imagePadding = 5
                 cfg.cornerStyle = .capsule
-                cfg.buttonSize = .small
-                cfg.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)
-                if selected {
-                    cfg.baseBackgroundColor = RXNativeColor.accentSolid
-                    cfg.baseForegroundColor = .white
-                } else {
-                    cfg.baseForegroundColor = .label
-                }
+                cfg.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 6)
+                cfg.baseForegroundColor = selected ? .label : .secondaryLabel
                 cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
                     var out = incoming
-                    out.font = .systemFont(ofSize: 12, weight: selected ? .semibold : .medium)
+                    out.font = .systemFont(ofSize: 13, weight: selected ? .semibold : .medium)
                     return out
                 }
                 btn.configuration = cfg
+                btn.layer.cornerRadius = 15
+                btn.layer.cornerCurve = .continuous
+                btn.backgroundColor = selected
+                    ? (isDark ? UIColor.white.withAlphaComponent(0.16) : UIColor.white.withAlphaComponent(0.95))
+                    : .clear
+                btn.layer.shadowColor = UIColor.black.cgColor
+                btn.layer.shadowOpacity = (selected && !isDark) ? 0.08 : 0
+                btn.layer.shadowRadius = 4
+                btn.layer.shadowOffset = CGSize(width: 0, height: 1)
             }
         }
         if animated {
-            UIView.animate(withDuration: 0.22, delay: 0, usingSpringWithDamping: 0.84, initialSpringVelocity: 0, options: [.allowUserInteraction]) {
+            UIView.animate(withDuration: 0.2, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0, options: [.allowUserInteraction]) {
                 apply()
             }
         } else {
@@ -2109,9 +2176,10 @@ private final class MobileAgentsViewController: UIViewController {
             }
 
             let visibleCategories: Set<ServerAgentCategory> = switch self.filter {
-            case .all: [.ai, .ops]
+            case .all: [.ai, .ops, .apps]
             case .ai: [.ai]
             case .ops: [.ops]
+            case .apps: [.apps]
             }
             let filtered = self.statuses.filter { visibleCategories.contains($0.descriptor.category) }
             let installed = filtered.filter(\.isInstalled)
@@ -2121,121 +2189,108 @@ private final class MobileAgentsViewController: UIViewController {
                 }
 
             if !installed.isEmpty {
-                let header = self.makeSectionHeader(
+                self.sectionsStack.addArrangedSubview(self.makeGroupedSection(
                     title: String(localized: "Installed"),
-                    count: installed.count,
-                    tint: .systemGreen
-                )
-                let stack = UIStackView()
-                stack.axis = .vertical
-                stack.spacing = 12
-                stack.addArrangedSubview(header)
-                for item in installed {
-                    let card = AgentInstalledCardView(
-                        status: item,
-                        onUpdate: { [weak self] st in self?.handlePrimaryAction(st) },
-                        onDocs: { desc in UIApplication.shared.open(desc.docsURL) },
-                        onUninstall: { [weak self] st in self?.handleUninstall(st) }
-                    )
-                    stack.addArrangedSubview(card)
-                }
-                self.sectionsStack.addArrangedSubview(stack)
+                    items: installed
+                ))
             }
 
             let orderedCats: [ServerAgentCategory] = switch self.filter {
-            case .all: [.ai, .ops]
+            case .all: [.ai, .ops, .apps]
             case .ai: [.ai]
             case .ops: [.ops]
+            case .apps: [.apps]
             }
             for category in orderedCats {
                 let available = filtered.filter { !$0.isInstalled && $0.descriptor.category == category }
                     .sorted { $0.descriptor.name.localizedStandardCompare($1.descriptor.name) == .orderedAscending }
                 guard !available.isEmpty else { continue }
-
-                let sectionTitle = installed.isEmpty
+                let title = installed.isEmpty
                     ? category.title
                     : "\(String(localized: "Available")) · \(category.title)"
-                let sectionStack = UIStackView()
-                sectionStack.axis = .vertical
-                sectionStack.spacing = 12
-                sectionStack.addArrangedSubview(self.makeSectionHeader(
-                    title: sectionTitle,
-                    count: available.count,
-                    tint: category == .ai ? RXNativeColor.accent : .systemBlue
+                self.sectionsStack.addArrangedSubview(self.makeGroupedSection(
+                    title: title,
+                    items: available
                 ))
-
-                var idx = 0
-                while idx < available.count {
-                    if idx + 1 < available.count {
-                        let pairRow = UIStackView(arrangedSubviews: [
-                            AgentBentoCardView(
-                                status: available[idx],
-                                compact: true,
-                                onInstall: { [weak self] st in self?.handlePrimaryAction(st) },
-                                onDocs: { desc in UIApplication.shared.open(desc.docsURL) }
-                            ),
-                            AgentBentoCardView(
-                                status: available[idx + 1],
-                                compact: true,
-                                onInstall: { [weak self] st in self?.handlePrimaryAction(st) },
-                                onDocs: { desc in UIApplication.shared.open(desc.docsURL) }
-                            ),
-                        ])
-                        pairRow.axis = .horizontal
-                        pairRow.spacing = 12
-                        pairRow.distribution = .fillEqually
-                        pairRow.alignment = .fill
-                        sectionStack.addArrangedSubview(pairRow)
-                        idx += 2
-                    } else {
-                        let wideCard = AgentBentoCardView(
-                            status: available[idx],
-                            compact: false,
-                            onInstall: { [weak self] st in self?.handlePrimaryAction(st) },
-                            onDocs: { desc in UIApplication.shared.open(desc.docsURL) }
-                        )
-                        sectionStack.addArrangedSubview(wideCard)
-                        idx += 1
-                    }
-                }
-                self.sectionsStack.addArrangedSubview(sectionStack)
             }
         }
 
         if animated {
-            UIView.transition(with: sectionsStack, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction], animations: work)
+            UIView.transition(with: sectionsStack, duration: 0.18, options: [.transitionCrossDissolve, .allowUserInteraction], animations: work)
         } else {
             work()
         }
     }
 
-    private func makeSectionHeader(title: String, count: Int, tint: UIColor) -> UIView {
-        let lbl = UILabel()
-        lbl.text = title
-        lbl.font = .systemFont(ofSize: 15, weight: .bold)
-        lbl.textColor = .label
+    private func makeGroupedSection(title: String, items: [ServerAgentStatus]) -> UIView {
+        let header = UILabel()
+        header.text = title
+        header.font = .systemFont(ofSize: 13, weight: .semibold)
+        header.textColor = .secondaryLabel
+        header.layoutMargins = .zero
 
-        let countPill = UILabel()
-        countPill.text = "\(count)"
-        countPill.font = .monospacedDigitSystemFont(ofSize: 11, weight: .bold)
-        countPill.textColor = tint
-        countPill.backgroundColor = tint.withAlphaComponent(0.14)
-        countPill.textAlignment = .center
-        countPill.layer.cornerRadius = 9
-        countPill.layer.masksToBounds = true
-        countPill.translatesAutoresizingMaskIntoConstraints = false
+        let headerWrap = UIView()
+        header.translatesAutoresizingMaskIntoConstraints = false
+        headerWrap.addSubview(header)
         NSLayoutConstraint.activate([
-            countPill.heightAnchor.constraint(equalToConstant: 18),
-            countPill.widthAnchor.constraint(greaterThanOrEqualToConstant: 22),
+            header.leadingAnchor.constraint(equalTo: headerWrap.leadingAnchor, constant: 14),
+            header.trailingAnchor.constraint(equalTo: headerWrap.trailingAnchor, constant: -14),
+            header.topAnchor.constraint(equalTo: headerWrap.topAnchor),
+            header.bottomAnchor.constraint(equalTo: headerWrap.bottomAnchor),
         ])
 
-        let row = UIStackView(arrangedSubviews: [lbl, countPill, UIView()])
-        row.axis = .horizontal
-        row.alignment = .center
-        row.spacing = 7
-        row.layoutMargins = UIEdgeInsets(top: 2, left: 4, bottom: 0, right: 4)
-        row.isLayoutMarginsRelativeArrangement = true
-        return row
+        // Native iOS 26 borderless grouped card (26pt continuous radius).
+        let card = UIView()
+        card.backgroundColor = .secondarySystemGroupedBackground
+        card.layer.cornerRadius = 26
+        card.layer.cornerCurve = .continuous
+        card.clipsToBounds = true
+
+        let rowsStack = UIStackView()
+        rowsStack.axis = .vertical
+        rowsStack.spacing = 0
+        rowsStack.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(rowsStack)
+        NSLayoutConstraint.activate([
+            rowsStack.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+            rowsStack.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+            rowsStack.topAnchor.constraint(equalTo: card.topAnchor),
+            rowsStack.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+        ])
+
+        for (idx, item) in items.enumerated() {
+            let row = NativeAgentRowView(
+                status: item,
+                onPrimaryAction: { [weak self] st in self?.handlePrimaryAction(st) },
+                onCopyPath: { loc in
+                    UIPasteboard.general.string = loc
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                },
+                onDocs: { desc in UIApplication.shared.open(desc.docsURL) },
+                onUninstall: { [weak self] st in self?.handleUninstall(st) }
+            )
+            rowsStack.addArrangedSubview(row)
+            if idx + 1 < items.count {
+                let divWrap = UIView()
+                let div = UIView()
+                div.backgroundColor = .separator.withAlphaComponent(0.55)
+                div.translatesAutoresizingMaskIntoConstraints = false
+                divWrap.addSubview(div)
+                NSLayoutConstraint.activate([
+                    divWrap.heightAnchor.constraint(equalToConstant: 0.5),
+                    div.leadingAnchor.constraint(equalTo: divWrap.leadingAnchor, constant: 72),
+                    div.trailingAnchor.constraint(equalTo: divWrap.trailingAnchor, constant: -16),
+                    div.topAnchor.constraint(equalTo: divWrap.topAnchor),
+                    div.bottomAnchor.constraint(equalTo: divWrap.bottomAnchor),
+                ])
+                rowsStack.addArrangedSubview(divWrap)
+            }
+        }
+
+        let section = UIStackView(arrangedSubviews: [headerWrap, card])
+        section.axis = .vertical
+        section.spacing = 7
+        return section
     }
 
     private func confirmUpdateAll() {
@@ -2243,10 +2298,12 @@ private final class MobileAgentsViewController: UIViewController {
         guard !upgradable.isEmpty else { return }
         let machineName = TamioStore.shared.machineGroup[machineID].name
         let names = upgradable.map(\.descriptor.name).joined(separator: ", ")
+        let command = upgradable.compactMap(\.updateCommand).joined(separator: " && ")
+        guard !command.isEmpty else { return }
         confirmCommand(
             title: String(localized: "Update \(upgradable.count) agents on \(machineName)?"),
             message: String(localized: "This opens a new SSH terminal session and updates: \(names)."),
-            command: upgradable.map(\.updateCommand).joined(separator: " && ")
+            command: command
         )
     }
 
@@ -2254,20 +2311,28 @@ private final class MobileAgentsViewController: UIViewController {
         let desc = status.descriptor
         let machineName = TamioStore.shared.machineGroup[machineID].name
         if status.isInstalled {
+            guard let cmd = status.updateCommand else {
+                UIApplication.shared.open(desc.docsURL)
+                return
+            }
             var message = String(localized: "This opens a new SSH terminal session and runs the update command matching how this agent was installed.")
             if let note = desc.installNote { message += "\n\n\(note)" }
             confirmCommand(
                 title: String(localized: "Update \(desc.name) on \(machineName)?"),
                 message: message,
-                command: status.updateCommand
+                command: cmd
             )
         } else {
+            guard let cmd = desc.installCommand else {
+                UIApplication.shared.open(desc.docsURL)
+                return
+            }
             var message = String(localized: "This opens a new SSH terminal session and runs the official install command.")
             if let note = desc.installNote { message += "\n\n\(note)" }
             confirmCommand(
                 title: String(localized: "Install \(desc.name) on \(machineName)?"),
                 message: message,
-                command: desc.installCommand
+                command: cmd
             )
         }
     }
@@ -2301,20 +2366,6 @@ private final class MobileAgentsViewController: UIViewController {
 }
 
 @MainActor
-private func applyAgentCardSurface(_ view: UIView, radius: CGFloat, traitCollection: UITraitCollection) {
-    let isDark = traitCollection.userInterfaceStyle == .dark
-    view.backgroundColor = .secondarySystemGroupedBackground
-    view.layer.cornerRadius = radius
-    view.layer.cornerCurve = .continuous
-    view.layer.borderWidth = isDark ? 0.6 : 0.5
-    view.layer.borderColor = (isDark ? UIColor.white.withAlphaComponent(0.10) : UIColor.black.withAlphaComponent(0.06)).cgColor
-    view.layer.shadowColor = UIColor.black.cgColor
-    view.layer.shadowOpacity = isDark ? 0.0 : 0.045
-    view.layer.shadowRadius = 10
-    view.layer.shadowOffset = CGSize(width: 0, height: 3)
-}
-
-@MainActor
 private func makeAgentIconBox(asset: String, size: CGFloat, radius: CGFloat) -> UIView {
     let box = UIView()
     box.translatesAutoresizingMaskIntoConstraints = false
@@ -2344,300 +2395,27 @@ private func makeAgentIconBox(asset: String, size: CGFloat, radius: CGFloat) -> 
 }
 
 @MainActor
-private func makeAgentPill(_ text: String, color: UIColor, monospaced: Bool = false) -> UIView {
-    let wrap = UIView()
-    wrap.backgroundColor = color.withAlphaComponent(0.14)
-    wrap.layer.cornerRadius = 7
-    wrap.layer.cornerCurve = .continuous
-    wrap.setContentHuggingPriority(.required, for: .horizontal)
-    wrap.setContentCompressionResistancePriority(.required, for: .horizontal)
-    let lbl = UILabel()
-    lbl.text = text
-    lbl.font = monospaced
-        ? .monospacedSystemFont(ofSize: 10.5, weight: .semibold)
-        : .systemFont(ofSize: 10.5, weight: .semibold)
-    lbl.textColor = color
-    lbl.setContentHuggingPriority(.required, for: .horizontal)
-    lbl.setContentCompressionResistancePriority(.required, for: .horizontal)
-    lbl.translatesAutoresizingMaskIntoConstraints = false
-    wrap.addSubview(lbl)
-    NSLayoutConstraint.activate([
-        lbl.leadingAnchor.constraint(equalTo: wrap.leadingAnchor, constant: 7),
-        lbl.trailingAnchor.constraint(equalTo: wrap.trailingAnchor, constant: -7),
-        lbl.topAnchor.constraint(equalTo: wrap.topAnchor, constant: 2.5),
-        lbl.bottomAnchor.constraint(equalTo: wrap.bottomAnchor, constant: -2.5),
-    ])
-    return wrap
-}
-
-private final class AgentHeroCardView: UIView {
-    var onRefresh: (() -> Void)?
-    var onUpdateAll: (() -> Void)?
-
-    private let gradient = CAGradientLayer()
-    private let statusDot = UIView()
-    private let eyebrowLabel = UILabel()
-    private let countLabel = UILabel()
-    private let statusPill = UILabel()
-    private let subtitleLabel = UILabel()
-    private let iconStackView = UIStackView()
-    private let refreshButton = UIButton(type: .system)
-    private let updateAllButton = UIButton(type: .system)
-    private let spinner = UIActivityIndicatorView(style: .medium)
-    private var updatesCount = 0
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        layer.cornerRadius = 26
-        layer.cornerCurve = .continuous
-        clipsToBounds = false
-        gradient.cornerRadius = 26
-        gradient.cornerCurve = .continuous
-        gradient.startPoint = CGPoint(x: 0, y: 0)
-        gradient.endPoint = CGPoint(x: 1, y: 1)
-        layer.insertSublayer(gradient, at: 0)
-
-        statusDot.layer.cornerRadius = 3.5
-        statusDot.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            statusDot.widthAnchor.constraint(equalToConstant: 7),
-            statusDot.heightAnchor.constraint(equalToConstant: 7),
-        ])
-
-        eyebrowLabel.text = String(localized: "Agents")
-        eyebrowLabel.font = .systemFont(ofSize: 12, weight: .semibold)
-        eyebrowLabel.textColor = .secondaryLabel
-
-        let eyebrowRow = UIStackView(arrangedSubviews: [statusDot, eyebrowLabel])
-        eyebrowRow.alignment = .center
-        eyebrowRow.spacing = 6
-
-        countLabel.font = .monospacedDigitSystemFont(ofSize: 32, weight: .bold)
-        countLabel.textColor = .label
-
-        statusPill.font = .systemFont(ofSize: 11, weight: .semibold)
-        statusPill.layer.cornerRadius = 8
-        statusPill.layer.cornerCurve = .continuous
-        statusPill.layer.masksToBounds = true
-        statusPill.setContentHuggingPriority(.required, for: .horizontal)
-
-        let kpiRow = UIStackView(arrangedSubviews: [countLabel, statusPill, UIView()])
-        kpiRow.alignment = .center
-        kpiRow.spacing = 8
-
-        subtitleLabel.font = .preferredFont(forTextStyle: .footnote)
-        subtitleLabel.textColor = .secondaryLabel
-        subtitleLabel.numberOfLines = 0
-
-        let leftCol = UIStackView(arrangedSubviews: [eyebrowRow, kpiRow, subtitleLabel])
-        leftCol.axis = .vertical
-        leftCol.spacing = 4
-
-        iconStackView.axis = .horizontal
-        iconStackView.spacing = -10
-        iconStackView.alignment = .center
-        iconStackView.setContentHuggingPriority(.required, for: .horizontal)
-
-        let topRow = UIStackView(arrangedSubviews: [leftCol, iconStackView])
-        topRow.alignment = .center
-        topRow.spacing = 12
-
-        refreshButton.addAction(UIAction { [weak self] _ in self?.onRefresh?() }, for: .touchUpInside)
-        updateAllButton.addAction(UIAction { [weak self] _ in self?.onUpdateAll?() }, for: .touchUpInside)
-
-        spinner.hidesWhenStopped = true
-
-        let btnRow = UIStackView(arrangedSubviews: [updateAllButton, refreshButton, spinner, UIView()])
-        btnRow.alignment = .center
-        btnRow.spacing = 8
-
-        let root = UIStackView(arrangedSubviews: [topRow, btnRow])
-        root.axis = .vertical
-        root.spacing = 12
-        root.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(root)
-        NSLayoutConstraint.activate([
-            root.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
-            root.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
-            root.topAnchor.constraint(equalTo: topAnchor, constant: 14),
-            root.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
-        ])
-
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
-            self.updatePalette()
-        }
-        updatePalette()
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) { fatalError() }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        gradient.frame = bounds
-    }
-
-    private func updatePalette() {
-        let isDark = traitCollection.userInterfaceStyle == .dark
-        let accent: UIColor = updatesCount > 0 ? RXNativeColor.accent : .systemGreen
-        if isDark {
-            gradient.colors = [
-                accent.withAlphaComponent(0.18).cgColor,
-                UIColor.secondarySystemGroupedBackground.withAlphaComponent(0.96).cgColor,
-                UIColor.secondarySystemGroupedBackground.cgColor,
-            ]
-            gradient.locations = [0.0, 0.52, 1.0]
-            layer.borderWidth = 0.7
-            layer.borderColor = accent.withAlphaComponent(0.28).cgColor
-            layer.shadowOpacity = 0
-        } else {
-            gradient.colors = [
-                accent.withAlphaComponent(0.09).cgColor,
-                accent.withAlphaComponent(0.025).cgColor,
-                UIColor.white.cgColor,
-            ]
-            gradient.locations = [0.0, 0.45, 1.0]
-            layer.borderWidth = 0.6
-            layer.borderColor = accent.withAlphaComponent(0.18).cgColor
-            layer.shadowColor = UIColor.black.cgColor
-            layer.shadowOpacity = 0.05
-            layer.shadowRadius = 14
-            layer.shadowOffset = CGSize(width: 0, height: 5)
-        }
-    }
-
-    func configure(
-        installedCount: Int,
-        totalCount: Int,
-        updatesCount: Int,
-        installedIcons: [String],
-        subtitle: String,
-        isScanning: Bool,
-        hasLoaded: Bool
-    ) {
-        self.updatesCount = updatesCount
-        countLabel.text = "\(installedCount)"
-        subtitleLabel.text = subtitle
-
-        let badgeColor: UIColor
-        if !hasLoaded {
-            badgeColor = .systemOrange
-            statusPill.text = "  \(isScanning ? String(localized: "Scanning server…") : String(localized: "Waiting for SSH connection…"))  "
-            statusPill.isHidden = true
-        } else if updatesCount > 0 {
-            badgeColor = RXNativeColor.accent
-            statusPill.text = "  \(String(localized: "\(installedCount) installed · \(updatesCount) update available"))  "
-            statusPill.isHidden = false
-        } else {
-            badgeColor = .systemGreen
-            statusPill.text = "  \(String(localized: "Installed")) / \(totalCount)  "
-            statusPill.isHidden = false
-        }
-        statusDot.backgroundColor = hasLoaded ? badgeColor : .systemOrange
-        statusPill.textColor = badgeColor
-        statusPill.backgroundColor = badgeColor.withAlphaComponent(0.14)
-
-        iconStackView.arrangedSubviews.forEach {
-            iconStackView.removeArrangedSubview($0)
-            $0.removeFromSuperview()
-        }
-        if installedIcons.isEmpty {
-            let placeholder = UIView()
-            placeholder.backgroundColor = RXNativeColor.accent.withAlphaComponent(0.14)
-            placeholder.layer.cornerRadius = 12
-            placeholder.layer.cornerCurve = .continuous
-            placeholder.translatesAutoresizingMaskIntoConstraints = false
-            let iv = UIImageView(image: UIImage(systemName: "sparkles"))
-            iv.tintColor = RXNativeColor.accent
-            iv.contentMode = .scaleAspectFit
-            iv.translatesAutoresizingMaskIntoConstraints = false
-            placeholder.addSubview(iv)
-            NSLayoutConstraint.activate([
-                placeholder.widthAnchor.constraint(equalToConstant: 42),
-                placeholder.heightAnchor.constraint(equalToConstant: 42),
-                iv.centerXAnchor.constraint(equalTo: placeholder.centerXAnchor),
-                iv.centerYAnchor.constraint(equalTo: placeholder.centerYAnchor),
-                iv.widthAnchor.constraint(equalToConstant: 20),
-                iv.heightAnchor.constraint(equalToConstant: 20),
-            ])
-            iconStackView.addArrangedSubview(placeholder)
-        } else {
-            let isDark = traitCollection.userInterfaceStyle == .dark
-            for asset in installedIcons {
-                let wrap = UIView()
-                wrap.backgroundColor = isDark ? UIColor(white: 0.14, alpha: 1) : .white
-                wrap.layer.cornerRadius = 12
-                wrap.layer.cornerCurve = .continuous
-                wrap.layer.borderWidth = isDark ? 1.25 : 2
-                wrap.layer.borderColor = (isDark ? UIColor(white: 1, alpha: 0.18) : UIColor.white).cgColor
-                wrap.layer.shadowColor = UIColor.black.cgColor
-                wrap.layer.shadowOpacity = isDark ? 0.25 : 0.08
-                wrap.layer.shadowRadius = 4
-                wrap.layer.shadowOffset = CGSize(width: 0, height: 1)
-                let icon = makeAgentIconBox(asset: asset, size: 34, radius: 9)
-                wrap.addSubview(icon)
-                NSLayoutConstraint.activate([
-                    icon.leadingAnchor.constraint(equalTo: wrap.leadingAnchor, constant: 2),
-                    icon.trailingAnchor.constraint(equalTo: wrap.trailingAnchor, constant: -2),
-                    icon.topAnchor.constraint(equalTo: wrap.topAnchor, constant: 2),
-                    icon.bottomAnchor.constraint(equalTo: wrap.bottomAnchor, constant: -2),
-                ])
-                iconStackView.addArrangedSubview(wrap)
-            }
-        }
-
-        var rCfg = UIButton.Configuration.rxGlass()
-        rCfg.title = String(localized: "Refresh")
-        rCfg.image = UIImage(systemName: "arrow.clockwise", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold))
-        rCfg.imagePadding = 5
-        rCfg.buttonSize = .small
-        rCfg.cornerStyle = .capsule
-        rCfg.baseForegroundColor = .label
-        refreshButton.configuration = rCfg
-        refreshButton.isEnabled = !isScanning
-
-        if isScanning { spinner.startAnimating() } else { spinner.stopAnimating() }
-
-        updateAllButton.isHidden = updatesCount == 0
-        if updatesCount > 0 {
-            var uCfg = UIButton.Configuration.rxProminentGlass()
-            uCfg.title = String(localized: "Update All (\(updatesCount))")
-            uCfg.image = UIImage(systemName: "arrow.up.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
-            uCfg.imagePadding = 5
-            uCfg.buttonSize = .small
-            uCfg.cornerStyle = .capsule
-            uCfg.baseBackgroundColor = RXNativeColor.accentSolid
-            uCfg.baseForegroundColor = .white
-            updateAllButton.configuration = uCfg
-        }
-
-        updatePalette()
-    }
-}
-
-private final class AgentInstalledCardView: UIView {
+private final class NativeAgentRowView: UIView {
     private let status: ServerAgentStatus
-    private let onUpdate: (ServerAgentStatus) -> Void
+    private let onPrimaryAction: (ServerAgentStatus) -> Void
+    private let onCopyPath: (String) -> Void
     private let onDocs: (ServerAgentDescriptor) -> Void
     private let onUninstall: (ServerAgentStatus) -> Void
-    private let pathBtn = UIButton(type: .system)
 
     init(
         status: ServerAgentStatus,
-        onUpdate: @escaping (ServerAgentStatus) -> Void,
+        onPrimaryAction: @escaping (ServerAgentStatus) -> Void,
+        onCopyPath: @escaping (String) -> Void,
         onDocs: @escaping (ServerAgentDescriptor) -> Void,
         onUninstall: @escaping (ServerAgentStatus) -> Void
     ) {
         self.status = status
-        self.onUpdate = onUpdate
+        self.onPrimaryAction = onPrimaryAction
+        self.onCopyPath = onCopyPath
         self.onDocs = onDocs
         self.onUninstall = onUninstall
         super.init(frame: .zero)
         setupUI()
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
-            applyAgentCardSurface(self, radius: 22, traitCollection: self.traitCollection)
-        }
-        applyAgentCardSurface(self, radius: 22, traitCollection: traitCollection)
     }
 
     @available(*, unavailable)
@@ -2645,301 +2423,200 @@ private final class AgentInstalledCardView: UIView {
 
     private func setupUI() {
         let desc = status.descriptor
-        let icon = makeAgentIconBox(asset: desc.iconAsset, size: 46, radius: 13)
+        let icon = makeAgentIconBox(asset: desc.iconAsset, size: 44, radius: 11)
 
+        // Keep the name on its own line so titles like "Claude Code" never wrap
+        // into awkward two-line blocks next to the version string.
         let nameLabel = UILabel()
         nameLabel.text = desc.name
-        nameLabel.font = .systemFont(ofSize: 16, weight: .bold)
-        nameLabel.textColor = .label
-        nameLabel.numberOfLines = 1
-        nameLabel.setContentHuggingPriority(.required, for: .horizontal)
-        nameLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-        let titleRow = UIStackView(arrangedSubviews: [nameLabel])
-        titleRow.alignment = .center
-        titleRow.spacing = 7
-        if let ver = status.version {
-            let verText: String = if status.hasUpdate, let latest = status.latestVersion {
-                "v\(ver) → v\(latest)"
-            } else {
-                ver.hasPrefix("v") ? ver : "v\(ver)"
-            }
-            titleRow.addArrangedSubview(makeAgentPill(verText, color: status.hasUpdate ? RXNativeColor.accent : .systemGreen, monospaced: true))
-        }
-        titleRow.addArrangedSubview(UIView())
-
-        let metaRow = UIStackView()
-        metaRow.alignment = .center
-        metaRow.spacing = 6
-        if let method = status.installMethod {
-            metaRow.addArrangedSubview(makeAgentPill(method.title, color: .secondaryLabel))
-        }
-        if status.offPath {
-            metaRow.addArrangedSubview(makeAgentPill(String(localized: "Off PATH"), color: .systemOrange))
-        }
-        metaRow.addArrangedSubview(UIView())
-
-        let headText = UIStackView(arrangedSubviews: [titleRow, metaRow])
-        headText.axis = .vertical
-        headText.spacing = 5
-
-        let headRow = UIStackView(arrangedSubviews: [icon, headText])
-        headRow.alignment = .center
-        headRow.spacing = 12
-
-        let summaryLabel = UILabel()
-        summaryLabel.text = desc.summary
-        summaryLabel.font = .preferredFont(forTextStyle: .footnote)
-        summaryLabel.textColor = .secondaryLabel
-        summaryLabel.numberOfLines = 0
-
-        let stack = UIStackView(arrangedSubviews: [headRow, summaryLabel])
-        stack.axis = .vertical
-        stack.spacing = 10
-        stack.translatesAutoresizingMaskIntoConstraints = false
-
-        if let loc = status.locationLine {
-            var pCfg = UIButton.Configuration.filled()
-            pCfg.baseBackgroundColor = .tertiarySystemFill
-            pCfg.baseForegroundColor = .secondaryLabel
-            pCfg.cornerStyle = .medium
-            pCfg.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 9, bottom: 6, trailing: 9)
-            pCfg.title = loc
-            pCfg.image = UIImage(systemName: "doc.on.doc", withConfiguration: UIImage.SymbolConfiguration(pointSize: 10.5, weight: .medium))
-            pCfg.imagePlacement = .trailing
-            pCfg.imagePadding = 6
-            pCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-                var out = incoming
-                out.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-                return out
-            }
-            pathBtn.configuration = pCfg
-            pathBtn.contentHorizontalAlignment = .fill
-            pathBtn.titleLabel?.numberOfLines = 0
-            pathBtn.addAction(UIAction { [weak self] _ in
-                guard let self else { return }
-                UIPasteboard.general.string = loc
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                var flash = self.pathBtn.configuration
-                flash?.image = UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 10.5, weight: .semibold))
-                flash?.baseForegroundColor = .systemGreen
-                self.pathBtn.configuration = flash
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-                    self?.pathBtn.configuration = pCfg
-                }
-            }, for: .touchUpInside)
-            stack.addArrangedSubview(pathBtn)
-        }
-
-        let divider = UIView()
-        divider.backgroundColor = .separator.withAlphaComponent(0.45)
-        divider.translatesAutoresizingMaskIntoConstraints = false
-        divider.heightAnchor.constraint(equalToConstant: 0.5).isActive = true
-        stack.addArrangedSubview(divider)
-
-        var docsCfg = UIButton.Configuration.rxGlass()
-        docsCfg.image = UIImage(systemName: "arrow.up.right.square", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11.5, weight: .medium))
-        docsCfg.buttonSize = .small
-        docsCfg.cornerStyle = .capsule
-        docsCfg.baseForegroundColor = .secondaryLabel
-        let docsBtn = UIButton(configuration: docsCfg)
-        docsBtn.accessibilityLabel = String(localized: "Open Documentation")
-        docsBtn.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            self.onDocs(self.status.descriptor)
-        }, for: .touchUpInside)
-
-        let footer = UIStackView(arrangedSubviews: [docsBtn])
-        footer.alignment = .center
-        footer.spacing = 8
-
-        if status.uninstallCommand != nil {
-            var rmCfg = UIButton.Configuration.rxGlass()
-            rmCfg.image = UIImage(systemName: "trash", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11.5, weight: .medium))
-            rmCfg.buttonSize = .small
-            rmCfg.cornerStyle = .capsule
-            rmCfg.baseForegroundColor = .systemRed
-            let rmBtn = UIButton(configuration: rmCfg)
-            rmBtn.accessibilityLabel = String(localized: "Uninstall")
-            rmBtn.addAction(UIAction { [weak self] _ in
-                guard let self else { return }
-                self.onUninstall(self.status)
-            }, for: .touchUpInside)
-            footer.addArrangedSubview(rmBtn)
-        }
-
-        footer.addArrangedSubview(UIView())
-
-        var upCfg = status.hasUpdate ? UIButton.Configuration.rxProminentGlass() : UIButton.Configuration.rxGlass()
-        upCfg.title = String(localized: "Update")
-        upCfg.image = UIImage(
-            systemName: status.hasUpdate ? "arrow.up.circle.fill" : "arrow.clockwise",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)
-        )
-        upCfg.imagePadding = 5
-        upCfg.buttonSize = .small
-        upCfg.cornerStyle = .capsule
-        if status.hasUpdate {
-            upCfg.baseBackgroundColor = RXNativeColor.accentSolid
-            upCfg.baseForegroundColor = .white
-        } else {
-            upCfg.baseForegroundColor = .label
-        }
-        let upBtn = UIButton(configuration: upCfg)
-        upBtn.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            self.onUpdate(self.status)
-        }, for: .touchUpInside)
-        footer.addArrangedSubview(upBtn)
-
-        stack.addArrangedSubview(footer)
-
-        addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 14),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -13),
-        ])
-    }
-}
-
-private final class AgentBentoCardView: UIView {
-    private let status: ServerAgentStatus
-    private let compact: Bool
-    private let onInstall: (ServerAgentStatus) -> Void
-    private let onDocs: (ServerAgentDescriptor) -> Void
-
-    init(
-        status: ServerAgentStatus,
-        compact: Bool,
-        onInstall: @escaping (ServerAgentStatus) -> Void,
-        onDocs: @escaping (ServerAgentDescriptor) -> Void
-    ) {
-        self.status = status
-        self.compact = compact
-        self.onInstall = onInstall
-        self.onDocs = onDocs
-        super.init(frame: .zero)
-        setupUI()
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
-            applyAgentCardSurface(self, radius: 22, traitCollection: self.traitCollection)
-        }
-        applyAgentCardSurface(self, radius: 22, traitCollection: traitCollection)
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) { fatalError() }
-
-    private func setupUI() {
-        let desc = status.descriptor
-        let icon = makeAgentIconBox(asset: desc.iconAsset, size: 42, radius: 12)
-
-        var docsCfg = UIButton.Configuration.rxGlass()
-        docsCfg.image = UIImage(systemName: "arrow.up.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 10.5, weight: .semibold))
-        docsCfg.buttonSize = .mini
-        docsCfg.cornerStyle = .capsule
-        docsCfg.baseForegroundColor = .secondaryLabel
-        let docsBtn = UIButton(configuration: docsCfg)
-        docsBtn.accessibilityLabel = String(localized: "Open Documentation")
-        docsBtn.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            docsBtn.widthAnchor.constraint(equalToConstant: 28),
-            docsBtn.heightAnchor.constraint(equalToConstant: 28),
-        ])
-        docsBtn.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            self.onDocs(self.status.descriptor)
-        }, for: .touchUpInside)
-
-        let nameLabel = UILabel()
-        nameLabel.text = desc.name
-        nameLabel.font = .systemFont(ofSize: 15, weight: .bold)
+        nameLabel.font = .systemFont(ofSize: 16, weight: .semibold)
         nameLabel.textColor = .label
         nameLabel.numberOfLines = 0
 
-        let summaryLabel = UILabel()
-        summaryLabel.text = desc.summary
-        summaryLabel.font = .systemFont(ofSize: 12, weight: .regular)
-        summaryLabel.textColor = .secondaryLabel
-        summaryLabel.numberOfLines = 0
+        let textCol = UIStackView(arrangedSubviews: [nameLabel])
+        textCol.axis = .vertical
+        textCol.spacing = 2.5
 
-        var installCfg = UIButton.Configuration.rxProminentGlass()
-        installCfg.title = String(localized: "Install")
-        installCfg.image = UIImage(systemName: "arrow.down.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold))
-        installCfg.imagePadding = 5
-        installCfg.buttonSize = .small
-        installCfg.cornerStyle = .capsule
-        installCfg.baseBackgroundColor = RXNativeColor.accentSolid
-        installCfg.baseForegroundColor = .white
-        let installBtn = UIButton(configuration: installCfg)
-        installBtn.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            self.onInstall(self.status)
-        }, for: .touchUpInside)
-
-        let root = UIStackView()
-        root.translatesAutoresizingMaskIntoConstraints = false
-
-        if compact {
-            let topRow = UIStackView(arrangedSubviews: [icon, UIView(), docsBtn])
-            topRow.alignment = .top
-
-            let textCol = UIStackView(arrangedSubviews: [nameLabel, summaryLabel])
-            textCol.axis = .vertical
-            textCol.spacing = 3
-
-            if let note = desc.installNote {
-                let noteLabel = UILabel()
-                noteLabel.text = note
-                noteLabel.font = .systemFont(ofSize: 10.5, weight: .medium)
-                noteLabel.textColor = UIColor.secondaryLabel.withAlphaComponent(0.78)
-                noteLabel.numberOfLines = 0
-                textCol.addArrangedSubview(noteLabel)
+        if status.isInstalled {
+            var segments: [(text: String, color: UIColor, mono: Bool)] = []
+            if let ver = status.version {
+                if status.hasUpdate, let latest = status.latestVersion {
+                    let curText = ver.hasPrefix("v") ? ver : "v\(ver)"
+                    let latText = latest.hasPrefix("v") ? latest : "v\(latest)"
+                    segments.append(("\(curText) → \(latText)", RXNativeColor.accent, true))
+                } else {
+                    let curText = ver.hasPrefix("v") ? ver : "v\(ver)"
+                    segments.append((curText, .secondaryLabel, true))
+                }
             }
-
-            let flexSpacer = UIView()
-            flexSpacer.setContentHuggingPriority(.defaultLow, for: .vertical)
-
-            root.axis = .vertical
-            root.spacing = 10
-            root.addArrangedSubview(topRow)
-            root.addArrangedSubview(textCol)
-            root.addArrangedSubview(flexSpacer)
-            root.addArrangedSubview(installBtn)
+            if let method = status.installMethod {
+                segments.append((method.title, .secondaryLabel, false))
+            }
+            if !segments.isEmpty {
+                let metaLbl = UILabel()
+                let attr = NSMutableAttributedString()
+                for (i, seg) in segments.enumerated() {
+                    if i > 0 {
+                        attr.append(NSAttributedString(string: " · ", attributes: [
+                            .font: UIFont.systemFont(ofSize: 12, weight: .regular),
+                            .foregroundColor: UIColor.tertiaryLabel,
+                        ]))
+                    }
+                    attr.append(NSAttributedString(string: seg.text, attributes: [
+                        .font: seg.mono
+                            ? UIFont.monospacedSystemFont(ofSize: 12, weight: status.hasUpdate ? .semibold : .regular)
+                            : UIFont.systemFont(ofSize: 12, weight: .regular),
+                        .foregroundColor: seg.color,
+                    ]))
+                }
+                metaLbl.attributedText = attr
+                metaLbl.numberOfLines = 0
+                textCol.addArrangedSubview(metaLbl)
+            }
+            if status.offPath {
+                let offLbl = UILabel()
+                offLbl.text = String(localized: "Off PATH")
+                offLbl.font = .systemFont(ofSize: 11.5, weight: .medium)
+                offLbl.textColor = .systemOrange
+                offLbl.numberOfLines = 0
+                textCol.addArrangedSubview(offLbl)
+            }
+            if let loc = status.locationLine {
+                let locLbl = UILabel()
+                locLbl.text = loc
+                locLbl.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+                locLbl.textColor = .tertiaryLabel
+                locLbl.numberOfLines = 0
+                textCol.addArrangedSubview(locLbl)
+            }
         } else {
-            let textCol = UIStackView(arrangedSubviews: [nameLabel, summaryLabel])
-            textCol.axis = .vertical
-            textCol.spacing = 2
+            let summaryLbl = UILabel()
+            summaryLbl.text = desc.summary
+            summaryLbl.font = .systemFont(ofSize: 13, weight: .regular)
+            summaryLbl.textColor = .secondaryLabel
+            summaryLbl.numberOfLines = 0
+            textCol.addArrangedSubview(summaryLbl)
+
             if let note = desc.installNote {
-                let noteLabel = UILabel()
-                noteLabel.text = note
-                noteLabel.font = .systemFont(ofSize: 11, weight: .regular)
-                noteLabel.textColor = .tertiaryLabel
-                noteLabel.numberOfLines = 0
-                textCol.addArrangedSubview(noteLabel)
+                let noteLbl = UILabel()
+                noteLbl.text = note
+                noteLbl.font = .systemFont(ofSize: 11.5, weight: .regular)
+                noteLbl.textColor = .tertiaryLabel
+                noteLbl.numberOfLines = 0
+                textCol.addArrangedSubview(noteLbl)
             }
-            installBtn.setContentHuggingPriority(.required, for: .horizontal)
-            installBtn.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-            let actions = UIStackView(arrangedSubviews: [docsBtn, installBtn])
-            actions.alignment = .center
-            actions.spacing = 8
-
-            root.axis = .horizontal
-            root.alignment = .center
-            root.spacing = 12
-            root.addArrangedSubview(icon)
-            root.addArrangedSubview(textCol)
-            root.addArrangedSubview(actions)
         }
 
-        addSubview(root)
+        // Uniform iOS 26 Liquid Glass trailing column across every single row
+        // (installed, available, and website-only) so all buttons align vertically.
+        let isDocsOnly: Bool
+        let actionTitle: String
+        let useProminentGlass: Bool
+        if status.isInstalled {
+            if status.updateCommand != nil {
+                isDocsOnly = false
+                actionTitle = String(localized: "Update")
+                useProminentGlass = status.hasUpdate
+            } else {
+                isDocsOnly = true
+                actionTitle = String(localized: "Site")
+                useProminentGlass = false
+            }
+        } else if desc.installCommand != nil {
+            isDocsOnly = false
+            actionTitle = String(localized: "Install")
+            useProminentGlass = false
+        } else {
+            isDocsOnly = true
+            actionTitle = String(localized: "Site")
+            useProminentGlass = false
+        }
+
+        var actionCfg = useProminentGlass ? UIButton.Configuration.rxProminentGlass() : UIButton.Configuration.rxGlass()
+        actionCfg.cornerStyle = .capsule
+        actionCfg.title = actionTitle
+        actionCfg.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 10)
+        if useProminentGlass {
+            actionCfg.baseBackgroundColor = RXNativeColor.accent
+            actionCfg.baseForegroundColor = .white
+        } else {
+            actionCfg.baseForegroundColor = isDocsOnly ? .label : RXNativeColor.accent
+        }
+        actionCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = .systemFont(ofSize: 13, weight: .semibold)
+            return out
+        }
+        let actionBtn = UIButton(configuration: actionCfg)
+        actionBtn.setContentHuggingPriority(.required, for: .horizontal)
+        actionBtn.setContentCompressionResistancePriority(.required, for: .horizontal)
+        actionBtn.translatesAutoresizingMaskIntoConstraints = false
+        let preferredWidth = actionBtn.widthAnchor.constraint(equalToConstant: 66)
+        preferredWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            root.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            root.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            root.topAnchor.constraint(equalTo: topAnchor, constant: 14),
-            root.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
+            preferredWidth,
+            actionBtn.widthAnchor.constraint(greaterThanOrEqualToConstant: 66),
+            actionBtn.heightAnchor.constraint(equalToConstant: 30),
+        ])
+        actionBtn.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.onPrimaryAction(self.status)
+        }, for: .touchUpInside)
+
+        // Reserve the identical circular Liquid Glass `⋯` slot on every row so
+        // Update, Install, and Website capsules always share the exact same x-axis.
+        var menuActions: [UIAction] = []
+        if status.isInstalled, let loc = status.locationLine {
+            menuActions.append(UIAction(title: String(localized: "Copy Path"), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
+                self?.onCopyPath(loc)
+            })
+        } else if let cmd = desc.installCommand {
+            menuActions.append(UIAction(title: String(localized: "Copy Command"), image: UIImage(systemName: "doc.on.doc")) { _ in
+                UIPasteboard.general.string = cmd
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            })
+        }
+        menuActions.append(UIAction(title: String(localized: "Open Documentation"), image: UIImage(systemName: "arrow.up.right.square")) { [weak self] _ in
+            guard let self else { return }
+            self.onDocs(self.status.descriptor)
+        })
+        if status.isInstalled, status.uninstallCommand != nil {
+            menuActions.append(UIAction(title: String(localized: "Uninstall"), image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in
+                guard let self else { return }
+                self.onUninstall(self.status)
+            })
+        }
+
+        var moreCfg = UIButton.Configuration.rxGlass()
+        moreCfg.image = UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold))
+        moreCfg.baseForegroundColor = .secondaryLabel
+        moreCfg.cornerStyle = .capsule
+        moreCfg.contentInsets = .zero
+        let moreBtn = UIButton(configuration: moreCfg)
+        moreBtn.menu = UIMenu(children: menuActions)
+        moreBtn.showsMenuAsPrimaryAction = true
+        moreBtn.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            moreBtn.widthAnchor.constraint(equalToConstant: 28),
+            moreBtn.heightAnchor.constraint(equalToConstant: 28),
+        ])
+
+        let trailingStack = UIStackView(arrangedSubviews: [actionBtn, moreBtn])
+        trailingStack.alignment = .center
+        trailingStack.spacing = 8
+        trailingStack.setContentHuggingPriority(.required, for: .horizontal)
+        trailingStack.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let row = UIStackView(arrangedSubviews: [icon, textCol, trailingStack])
+        row.alignment = .center
+        row.spacing = 12
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            row.topAnchor.constraint(equalTo: topAnchor, constant: 13),
+            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -13),
         ])
     }
 }
