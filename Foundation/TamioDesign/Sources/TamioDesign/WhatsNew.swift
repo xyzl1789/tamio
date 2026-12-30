@@ -79,7 +79,7 @@ public struct WhatsNewRelease: Identifiable, Sendable {
 
 public enum WhatsNewCatalog {
     public static var currentAppVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.7"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.8"
     }
 
     public static func releaseNotesURL(for version: String = currentAppVersion) -> URL {
@@ -100,6 +100,20 @@ public enum WhatsNewCatalog {
 
     public static var releases: [WhatsNewRelease] {
         [
+            WhatsNewRelease(
+                version: "1.0.8",
+                releaseNotesURL: releaseNotesURL(for: "1.0.8"),
+                features: [
+                    WhatsNewFeature(
+                        id: "macos-sidebar-dark-mode-icons",
+                        symbol: "sidebar.leading",
+                        tint: .indigo,
+                        title: String(localized: "Crisper Dark Mode Sidebar Icons"),
+                        description: String(localized: "Fixed macOS sidebar icons, badges, and section headers flattening into low-contrast dark colors when switching to Dark Mode by adopting dynamic SidebarPalette tokens refreshed on appearance changes."),
+                        platform: .all
+                    ),
+                ]
+            ),
             WhatsNewRelease(
                 version: "1.0.7",
                 releaseNotesURL: releaseNotesURL(for: "1.0.7"),

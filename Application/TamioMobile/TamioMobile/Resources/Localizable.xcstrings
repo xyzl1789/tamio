@@ -96459,6 +96459,74 @@
           }
         }
       }
+    },
+    "Crisper Dark Mode Sidebar Icons": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crisper Dark Mode Sidebar Icons"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダークモードのサイドバーアイコン視認性を改善"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다크 모드 사이드바 아이콘 가시성 개선"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深色模式侧栏图标清晰度修复"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深色模式側欄圖示清晰度修復"
+          }
+        }
+      }
+    },
+    "Fixed macOS sidebar icons, badges, and section headers flattening into low-contrast dark colors when switching to Dark Mode by adopting dynamic SidebarPalette tokens refreshed on appearance changes.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fixed macOS sidebar icons, badges, and section headers flattening into low-contrast dark colors when switching to Dark Mode by adopting dynamic SidebarPalette tokens refreshed on appearance changes."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS でダークモードへ切り替えた際にサイドバーのアイコン・バッジ・セクション見出しが低コントラストの暗い色へ固定されてしまう問題を、外観変更ごとに更新される動的 SidebarPalette トークンへ置き換えて修正しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS에서 다크 모드로 전환할 때 사이드바 아이콘, 배지, 섹션 제목이 낮은 대비의 어두운 색으로 고정되던 문제를 외관 변경 시마다 갱신되는 동적 SidebarPalette 토큰으로 교체하여 수정했습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改用随外观变化实时刷新的动态 SidebarPalette 令牌，修复 macOS 切换深色模式后左侧菜单栏图标、角标与分组标题被固化为低对比度深色的问题。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改用隨外觀變化即時重新整理的動態 SidebarPalette 令牌，修復 macOS 切換深色模式後左側選單列圖示、角標與分組標題被固化為低對比度深色的問題。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

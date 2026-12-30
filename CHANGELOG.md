@@ -13,6 +13,11 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+## [1.0.8] - 2026-12-30
+
+### Fixed
+- **Fixed macOS sidebar icons and badges turning dark or faint in Dark Mode (#19).** Replaced eager `.labelColor.withAlphaComponent(...)` calls in `SidebarView.swift` (which AppKit flattened into a static Light-mode color `sRGB 0 0 0 0.8` whenever created before switching to Dark Mode) with dynamic `SidebarPalette` tokens, raised Dark Mode icon, tool-icon, badge, close-button, and section-header contrast, and refreshed icon/badge/selection tints inside `viewDidChangeEffectiveAppearance()`.
+
 ## [1.0.7] - 2026-12-30
 
 ### Added
