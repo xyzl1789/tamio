@@ -13,6 +13,17 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-30
+
+### Added
+- **Ported the full Magpie agent catalog and 252 brand icons.** Expanded the **Agents** tab on macOS and iOS from 11 entries to **115** (60 AI CLI Agents, 5 Ops Agents, and 50 Desktop & IDE Agents, covering all 109 built-in agents from `yetone/magpie` plus Aider and 5 telemetry/Docker ops agents). Imported 241 additional normalized icons into `AgentIcons.xcassets` (252 total), with `.plainText` / `.jsonVersion` latest-version checks for `grok`, `ante`, `pi`, and `penguin`, a compact `tamio_check` POSIX probe, and concise **Site** links for catalog-only entries without verified headless installers.
+
+### Changed
+- **Redesigned the iOS Agents page with native iOS 26 styling and aligned Liquid Glass buttons.** Replaced the gradient Hero card, colored borders, and Bento grid with neutral frosted `UIGlassEffect` 5-tab and 4-segment filter capsules (`All | AI | Ops | Apps`), borderless `26pt` continuous grouped cards with `72pt` inset separators, single-line agent titles with separate version/method and `Off PATH` lines, and pixel-aligned `66×30pt` Liquid Glass action capsules paired with `28×28pt` circular ellipsis menus on every row. Updated refresh and Update All controls to Liquid Glass, and synced the `Desktop & IDE` filter and `Site` button to macOS with 5-language localizations.
+
+### Fixed
+- **Fixed dark monochrome agent icons becoming invisible in Dark Mode.** Normalized `width="1em"` SVGs to explicit pixel dimensions and converted 101 pure monochrome vector icons (including dark-only SVGs such as `Air`) to template rendering for Light and Dark adaptation, while preserving full-color rendering on embedded-image SVGs.
+
 ## [1.1.0] - 2026-12-30
 
 ### Added

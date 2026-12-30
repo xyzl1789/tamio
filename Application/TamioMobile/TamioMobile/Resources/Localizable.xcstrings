@@ -98573,6 +98573,146 @@
           }
         }
       }
+    },
+    "115 Agents & 252 Brand Icons": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "115 Agents & 252 Brand Icons"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "115 種の Agents と 252 個のブランドアイコン"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "115개 Agents 및 252개 브랜드 아이콘"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "115 个 Agents 与 252 个品牌图标"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "115 個 Agents 與 252 個品牌圖示"
+          }
+        }
+      }
+    },
+    "Ported all 109 built-in agents and normalized brand icons from Magpie alongside Aider and 5 Ops Agents across AI, Ops, and Desktop & IDE categories, with automatic Dark/Light template icon adaptation.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ported all 109 built-in agents and normalized brand icons from Magpie alongside Aider and 5 Ops Agents across AI, Ops, and Desktop & IDE categories, with automatic Dark/Light template icon adaptation."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magpie の組み込み 109 種と正規化アイコンをすべて移植し、Aider および 5 種の運用 Agents と合わせて AI・運用・デスクトップ＆IDE の計 115 種に対応。単色アイコンはライト／ダーク外観に自動適応します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magpie의 기본 내장 에이전트 109개와 정규화된 브랜드 아이콘을 모두 이식하고 Aider 및 운영 에이전트 5개를 더해 AI, 운영, 데스크톱 및 IDE 총 115개를 지원하며, 단색 아이콘은 라이트/다크 모드에 자동 적응합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完整移植 Magpie 全部 109 个内置 Agents 与规范化图标，连同 Aider 和 5 个运维 Agents 覆盖 AI、运维、桌面与 IDE 共 115 个条目，纯单色矢量图标自动适配深浅色模式。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完整移植 Magpie 全部 109 個內建 Agents 與規範化圖示，連同 Aider 和 5 個運維 Agents 涵蓋 AI、運維、桌面與 IDE 共 115 個條目，純單色向量圖示自動適配深淺色模式。"
+          }
+        }
+      }
+    },
+    "Native iOS 26 Agents & Aligned Glass Buttons": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native iOS 26 Agents & Aligned Glass Buttons"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ネイティブ iOS 26 Agents と整列された Glass ボタン"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "네이티브 iOS 26 Agents 및 정렬된 Glass 버튼"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生 iOS 26 Agents 与对齐玻璃按钮"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生 iOS 26 Agents 與對齊玻璃按鈕"
+          }
+        }
+      }
+    },
+    "Redesigned the iOS Agents page with neutral Liquid Glass capsules, borderless 26pt grouped cards, single-line titles with separate Off PATH status, and pixel-aligned Update, Install, Site, and menu buttons on every row.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Redesigned the iOS Agents page with neutral Liquid Glass capsules, borderless 26pt grouped cards, single-line titles with separate Off PATH status, and pixel-aligned Update, Install, Site, and menu buttons on every row."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS の Agents ページをニュートラルな Liquid Glass カプセル、枠線なしの 26pt グループカード、1 行タイトルと独立した Off PATH 表示、そして全行でピクセル単位に揃った更新・インストール・公式・メニューボタンに刷新しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS Agents 페이지를 뉴트럴 Liquid Glass 캡슐, 테두리 없는 26pt 그룹 카드, 한 줄 제목과 분리된 Off PATH 표시, 모든 행에서 정확히 정렬된 업데이트·설치·공식·메뉴 버튼으로 개편했습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS Agents 页面改用中性 Liquid Glass 胶囊、无边框 26pt 分组卡片、单行标题与独立 Off PATH 提示，并让每行的更新、安装、官网与菜单按钮像素级对齐。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS Agents 頁面改用中性 Liquid Glass 膠囊、無邊框 26pt 分組卡片、單行標題與獨立 Off PATH 提示，並讓每行的更新、安裝、官網與選單按鈕像素級對齊。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

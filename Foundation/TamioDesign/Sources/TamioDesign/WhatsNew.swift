@@ -79,7 +79,7 @@ public struct WhatsNewRelease: Identifiable, Sendable {
 
 public enum WhatsNewCatalog {
     public static var currentAppVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.1"
     }
 
     public static func releaseNotesURL(for version: String = currentAppVersion) -> URL {
@@ -100,6 +100,28 @@ public enum WhatsNewCatalog {
 
     public static var releases: [WhatsNewRelease] {
         [
+            WhatsNewRelease(
+                version: "1.1.1",
+                releaseNotesURL: releaseNotesURL(for: "1.1.1"),
+                features: [
+                    WhatsNewFeature(
+                        id: "full-magpie-agents-and-icons",
+                        symbol: "sparkles.rectangle.stack.fill",
+                        tint: .indigo,
+                        title: String(localized: "115 Agents & 252 Brand Icons"),
+                        description: String(localized: "Ported all 109 built-in agents and normalized brand icons from Magpie alongside Aider and 5 Ops Agents across AI, Ops, and Desktop & IDE categories, with automatic Dark/Light template icon adaptation."),
+                        platform: .all
+                    ),
+                    WhatsNewFeature(
+                        id: "ios26-native-agents-alignment",
+                        symbol: "rectangle.grid.1x2.fill",
+                        tint: .blue,
+                        title: String(localized: "Native iOS 26 Agents & Aligned Glass Buttons"),
+                        description: String(localized: "Redesigned the iOS Agents page with neutral Liquid Glass capsules, borderless 26pt grouped cards, single-line titles with separate Off PATH status, and pixel-aligned Update, Install, Site, and menu buttons on every row."),
+                        platform: .iOS
+                    ),
+                ]
+            ),
             WhatsNewRelease(
                 version: "1.1.0",
                 releaseNotesURL: releaseNotesURL(for: "1.1.0"),
