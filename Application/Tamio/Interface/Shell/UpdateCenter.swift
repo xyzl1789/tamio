@@ -799,6 +799,7 @@ final class MacUpdateSheetViewController: NSViewController {
     private var activeBytesLabel: NSTextField?
     private var activeSpeedLabel: NSTextField?
     private var activeBadgeLabel: NSTextField?
+    private weak var rootHairline: NSView?
 
     init(onClose: @escaping () -> Void) {
         self.onClose = onClose
@@ -809,8 +810,15 @@ final class MacUpdateSheetViewController: NSViewController {
     required init?(coder _: NSCoder) { fatalError() }
 
     override func loadView() {
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: 540, height: 280))
+        let root = UpdateAppearanceView(frame: NSRect(x: 0, y: 0, width: 540, height: 280))
         root.wantsLayer = true
+        root.onAppearanceChange = { [weak self] in
+            guard let self else { return }
+            self.view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                self.rootHairline?.layer?.backgroundColor = RXNativeColor.hairline.cgColor
+            }
+            self.render(force: true)
+        }
         view = root
 
         contentStack.orientation = .vertical
@@ -820,9 +828,12 @@ final class MacUpdateSheetViewController: NSViewController {
 
         let hair = NSView()
         hair.wantsLayer = true
-        hair.layer?.backgroundColor = RXNativeColor.hairline.cgColor
+        root.effectiveAppearance.performAsCurrentDrawingAppearance {
+            hair.layer?.backgroundColor = RXNativeColor.hairline.cgColor
+        }
         hair.translatesAutoresizingMaskIntoConstraints = false
         hair.heightAnchor.constraint(equalToConstant: 1).isActive = true
+        rootHairline = hair
 
         footerStack.orientation = .horizontal
         footerStack.alignment = .centerY
@@ -889,6 +900,13 @@ final class MacUpdateSheetViewController: NSViewController {
 
         contentStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         footerStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+
+        view.effectiveAppearance.performAsCurrentDrawingAppearance {
+            renderContents()
+        }
+    }
+
+    private func renderContents() {
 
         switch center.state {
         case .idle, .checking:
@@ -1621,5 +1639,14 @@ private enum ReleaseNotesParser {
         guard afterDigits.hasPrefix(". ") else { return nil }
         let text = afterDigits.dropFirst(2).trimmingCharacters(in: .whitespaces)
         return text.isEmpty ? nil : (String(digits), text)
+    }
+}
+
+private final class UpdateAppearanceView: NSView {
+    var onAppearanceChange: (() -> Void)?
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        onAppearanceChange?()
     }
 }

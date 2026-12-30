@@ -122,6 +122,7 @@ private final class ServerEditorVC: NSViewController, NSTextFieldDelegate {
     private let scrollView = NSScrollView()
     private let docView = EditorFlippedView()
     private let formStack = NSStackView()
+    private let addressBox = NSView()
 
     private let addressField = NSTextField()
     private let addressErrorLabel = NSTextField(wrappingLabelWithString: "")
@@ -201,12 +202,13 @@ private final class ServerEditorVC: NSViewController, NSTextFieldDelegate {
     required init?(coder _: NSCoder) { fatalError() }
 
     override func loadView() {
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: ServerEditorDialog.width, height: 680))
+        let root = EditorAppearanceView(frame: NSRect(x: 0, y: 0, width: ServerEditorDialog.width, height: 680))
         root.wantsLayer = true
-        root.layer?.backgroundColor = RXNativeColor.surface.cgColor
+        root.onAppearanceChange = { [weak self] in self?.updateLayerColors() }
         view = root
         loadDraft()
         setupUI()
+        updateLayerColors()
         syncAllControls()
         closeObserver = NotificationCenter.default.addObserver(
             forName: .serverEditorWantsClose,
@@ -219,8 +221,16 @@ private final class ServerEditorVC: NSViewController, NSTextFieldDelegate {
 
     override func viewDidAppear() {
         super.viewDidAppear()
+        updateLayerColors()
         if isNew {
             view.window?.makeFirstResponder(addressField)
+        }
+    }
+
+    private func updateLayerColors() {
+        view.effectiveAppearance.performAsCurrentDrawingAppearance {
+            view.layer?.backgroundColor = RXNativeColor.surface.cgColor
+            addressBox.layer?.backgroundColor = RXNativeColor.surfaceSunken.cgColor
         }
     }
 
@@ -350,11 +360,9 @@ private final class ServerEditorVC: NSViewController, NSTextFieldDelegate {
     }
 
     private func buildAddressSection() {
-        let box = NSView()
-        box.wantsLayer = true
-        box.layer?.cornerRadius = 10
-        box.layer?.backgroundColor = RXNativeColor.surfaceSunken.cgColor
-        box.translatesAutoresizingMaskIntoConstraints = false
+        addressBox.wantsLayer = true
+        addressBox.layer?.cornerRadius = 10
+        addressBox.translatesAutoresizingMaskIntoConstraints = false
 
         addressField.isBordered = false
         addressField.drawsBackground = false
@@ -366,12 +374,12 @@ private final class ServerEditorVC: NSViewController, NSTextFieldDelegate {
         addressField.target = self
         addressField.action = #selector(connectTapped)
         addressField.translatesAutoresizingMaskIntoConstraints = false
-        box.addSubview(addressField)
+        addressBox.addSubview(addressField)
         NSLayoutConstraint.activate([
-            box.heightAnchor.constraint(equalToConstant: 38),
-            addressField.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: RX.Space.s3),
-            addressField.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -RX.Space.s3),
-            addressField.centerYAnchor.constraint(equalTo: box.centerYAnchor),
+            addressBox.heightAnchor.constraint(equalToConstant: 38),
+            addressField.leadingAnchor.constraint(equalTo: addressBox.leadingAnchor, constant: RX.Space.s3),
+            addressField.trailingAnchor.constraint(equalTo: addressBox.trailingAnchor, constant: -RX.Space.s3),
+            addressField.centerYAnchor.constraint(equalTo: addressBox.centerYAnchor),
         ])
 
         addressErrorLabel.font = RXNativeFont.help
@@ -379,13 +387,13 @@ private final class ServerEditorVC: NSViewController, NSTextFieldDelegate {
         addressErrorLabel.maximumNumberOfLines = 0
         addressErrorLabel.isHidden = true
 
-        let stack = NSStackView(views: [box, addressErrorLabel])
+        let stack = NSStackView(views: [addressBox, addressErrorLabel])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 6
         formStack.addArrangedSubview(stack)
         stack.widthAnchor.constraint(equalTo: formStack.widthAnchor).isActive = true
-        box.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        addressBox.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
     }
 
     private func buildGeneralSection() {
@@ -1238,6 +1246,15 @@ private final class ServerEditorVC: NSViewController, NSTextFieldDelegate {
                 self.updateValidationAndFooter()
             }
         }
+    }
+}
+
+private final class EditorAppearanceView: NSView {
+    var onAppearanceChange: (() -> Void)?
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        onAppearanceChange?()
     }
 }
 

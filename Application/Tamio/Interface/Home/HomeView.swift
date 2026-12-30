@@ -1763,6 +1763,8 @@ private final class HomeListRowCellView: NSTableCellView {
     private let divider = RXNativeHairlineView()
 
     private var machineID: RDMachine.ID?
+    private var lastConfig: (machine: RDMachine, liveEnabled: Bool, redacted: RDMachine.RedactedLevel, showsDivider: Bool)?
+    private weak var lastSession: MonitorSession?
     private var trackingArea: NSTrackingArea?
     private var isHovered = false
     private var isRowSelected = false
@@ -2024,20 +2026,38 @@ private final class HomeListRowCellView: NSTableCellView {
         updateHighlight()
     }
 
-    private func updateHighlight() {
-        let color: NSColor = isRowSelected
-            ? RXNativeColor.accent.withAlphaComponent(0.10)
-            : (isHovered ? RXNativeColor.rowHover.withAlphaComponent(0.75) : .clear)
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            bgLayer.backgroundColor = color.cgColor
-            CATransaction.commit()
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        if let lastConfig {
+            configure(
+                machine: lastConfig.machine,
+                session: lastSession,
+                liveEnabled: lastConfig.liveEnabled,
+                redacted: lastConfig.redacted,
+                isSelected: isRowSelected,
+                showsDivider: lastConfig.showsDivider
+            )
         } else {
-            CATransaction.begin()
-            CATransaction.setAnimationDuration(0.16)
-            bgLayer.backgroundColor = color.cgColor
-            CATransaction.commit()
+            updateHighlight()
+        }
+    }
+
+    private func updateHighlight() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let color: NSColor = isRowSelected
+                ? RXNativeColor.accent.withAlphaComponent(0.10)
+                : (isHovered ? RXNativeColor.rowHover.withAlphaComponent(0.75) : .clear)
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                bgLayer.backgroundColor = color.cgColor
+                CATransaction.commit()
+            } else {
+                CATransaction.begin()
+                CATransaction.setAnimationDuration(0.16)
+                bgLayer.backgroundColor = color.cgColor
+                CATransaction.commit()
+            }
         }
         let alpha: CGFloat = (isHovered || isRowSelected) ? 1.0 : 0.78
         terminalBtn.alphaValue = alpha
@@ -2046,8 +2066,10 @@ private final class HomeListRowCellView: NSTableCellView {
     }
 
     private func updatePulse(_ active: Bool, color: NSColor) {
-        statusDot.layer?.backgroundColor = color.cgColor
-        statusHalo.fillColor = color.withAlphaComponent(0.32).cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            statusDot.layer?.backgroundColor = color.cgColor
+            statusHalo.fillColor = color.withAlphaComponent(0.32).cgColor
+        }
         guard active, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             isPulsing = false
             statusHalo.removeAllAnimations()
@@ -2080,6 +2102,8 @@ private final class HomeListRowCellView: NSTableCellView {
     ) {
         let machineChanged = machineID != machine.id
         machineID = machine.id
+        lastConfig = (machine, liveEnabled, redacted, showsDivider)
+        lastSession = session
         divider.isHidden = !showsDivider
         flagLabel.stringValue = machine.countryFlag ?? ""
         flagLabel.isHidden = machine.countryFlag == nil
@@ -2093,8 +2117,10 @@ private final class HomeListRowCellView: NSTableCellView {
                 let tint = OSLogo.platformTintColor(for: status.system.releaseName)
                 osIconView.image = osImg
                 osIconView.contentTintColor = tint
-                osBadge.layer?.backgroundColor = tint.withAlphaComponent(0.14).cgColor
-                osBadge.layer?.borderColor = tint.withAlphaComponent(0.24).cgColor
+                effectiveAppearance.performAsCurrentDrawingAppearance {
+                    osBadge.layer?.backgroundColor = tint.withAlphaComponent(0.14).cgColor
+                    osBadge.layer?.borderColor = tint.withAlphaComponent(0.24).cgColor
+                }
                 osBadge.toolTip = status.system.releaseName
                 osBadge.isHidden = false
             } else {
@@ -2104,7 +2130,9 @@ private final class HomeListRowCellView: NSTableCellView {
             if !status.system.releaseName.isEmpty { parts.append(status.system.releaseName) }
             if status.system.uptimeSec > 0 { parts.append(RXFormat.duration(status.system.uptimeSec)) }
             subtitleLabel.stringValue = parts.joined(separator: " · ")
-            rail.layer?.backgroundColor = RXNativeColor.success.withAlphaComponent(0.9).cgColor
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                rail.layer?.backgroundColor = RXNativeColor.success.withAlphaComponent(0.9).cgColor
+            }
             updatePulse(true, color: RXNativeColor.success)
 
             metricsContainer.isHidden = false
@@ -2130,7 +2158,9 @@ private final class HomeListRowCellView: NSTableCellView {
             loadIcon.contentTintColor = loadTint
             loadLabel.rxSetNumericText(String(format: "%.2f · %.2f", load1, Double(status.system.load5)), reset: machineChanged)
             loadLabel.textColor = loadTint
-            loadBadge.layer?.backgroundColor = (loadRatio >= 0.75 ? loadTint.withAlphaComponent(0.12) : RXNativeColor.surfaceSunken.withAlphaComponent(0.8)).cgColor
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                loadBadge.layer?.backgroundColor = (loadRatio >= 0.75 ? loadTint.withAlphaComponent(0.12) : RXNativeColor.surfaceSunken.withAlphaComponent(0.8)).cgColor
+            }
         } else {
             osBadge.isHidden = true
             subtitleLabel.stringValue = addr
@@ -2140,7 +2170,9 @@ private final class HomeListRowCellView: NSTableCellView {
             if let session {
                 switch session.phase {
                 case .connected, .connecting:
-                    rail.layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(0.85).cgColor
+                    effectiveAppearance.performAsCurrentDrawingAppearance {
+                        rail.layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(0.85).cgColor
+                    }
                     updatePulse(true, color: .systemOrange)
                     statusSpinner.isHidden = false
                     statusSpinner.startAnimation(nil)
@@ -2148,7 +2180,9 @@ private final class HomeListRowCellView: NSTableCellView {
                     statusLabel.stringValue = String(localized: "Connecting…")
                     editButton.isHidden = true
                 case let .failed(reason):
-                    rail.layer?.backgroundColor = NSColor.systemRed.withAlphaComponent(0.85).cgColor
+                    effectiveAppearance.performAsCurrentDrawingAppearance {
+                        rail.layer?.backgroundColor = NSColor.systemRed.withAlphaComponent(0.85).cgColor
+                    }
                     updatePulse(false, color: .systemRed)
                     statusSpinner.stopAnimation(nil)
                     statusSpinner.isHidden = true
@@ -2158,7 +2192,9 @@ private final class HomeListRowCellView: NSTableCellView {
                     statusLabel.stringValue = reason
                     editButton.isHidden = false
                 case .closed:
-                    rail.layer?.backgroundColor = NSColor.secondaryLabelColor.withAlphaComponent(0.3).cgColor
+                    effectiveAppearance.performAsCurrentDrawingAppearance {
+                        rail.layer?.backgroundColor = NSColor.secondaryLabelColor.withAlphaComponent(0.3).cgColor
+                    }
                     updatePulse(false, color: RXNativeColor.inkTertiary)
                     statusSpinner.stopAnimation(nil)
                     statusSpinner.isHidden = true
@@ -2169,7 +2205,9 @@ private final class HomeListRowCellView: NSTableCellView {
                     editButton.isHidden = true
                 }
             } else {
-                rail.layer?.backgroundColor = NSColor.secondaryLabelColor.withAlphaComponent(0.30).cgColor
+                effectiveAppearance.performAsCurrentDrawingAppearance {
+                    rail.layer?.backgroundColor = NSColor.secondaryLabelColor.withAlphaComponent(0.30).cgColor
+                }
                 updatePulse(false, color: NSColor.secondaryLabelColor.withAlphaComponent(0.45))
                 statusSpinner.stopAnimation(nil)
                 statusSpinner.isHidden = true
@@ -2668,6 +2706,7 @@ private final class HomeServerCardItem: NSCollectionViewItem {
     private let footerRow = NSStackView()
 
     private var sessionCancellable: AnyCancellable?
+    private weak var currentSession: MonitorSession?
     private(set) var machineID: RDMachine.ID?
     private var currentMachine: RDMachine?
     private var currentStyle: HomeCardStyle = .standard
@@ -2693,6 +2732,11 @@ private final class HomeServerCardItem: NSCollectionViewItem {
         root.wantsLayer = true
         root.onClick = { [weak self] in self?.onSelect?() }
         root.onContextMenu = { [weak self] in self?.buildMenu() }
+        root.onAppearanceChange = { [weak self] in
+            guard let self else { return }
+            self.updateBorder()
+            self.render(session: self.currentSession, resetMetrics: false)
+        }
         view = root
 
         cardView.cornerRadius = RX.Radius.card
@@ -3017,6 +3061,7 @@ private final class HomeServerCardItem: NSCollectionViewItem {
         let machineChanged = machineID != machine.id
         machineID = machine.id
         currentMachine = machine
+        currentSession = session
         currentStyle = style
         currentLiveEnabled = liveEnabled
         currentRedacted = redacted
@@ -3077,16 +3122,18 @@ private final class HomeServerCardItem: NSCollectionViewItem {
     private func updateBorder() {
         let border: CGColor
         let borderWidth: CGFloat
-        if isCardSelected {
-            border = RXNativeColor.accent.withAlphaComponent(0.78).cgColor
-            borderWidth = 1.5
-        } else if isHovered {
-            border = RXNativeColor.accent.withAlphaComponent(0.32).cgColor
-            borderWidth = 1.0
-        } else {
-            border = RXNativeColor.hairline.cgColor
-            borderWidth = 0.75
+        var resolvedBorder: CGColor = NSColor.clear.cgColor
+        view.effectiveAppearance.performAsCurrentDrawingAppearance {
+            if isCardSelected {
+                resolvedBorder = RXNativeColor.accent.withAlphaComponent(0.78).cgColor
+            } else if isHovered {
+                resolvedBorder = RXNativeColor.accent.withAlphaComponent(0.32).cgColor
+            } else {
+                resolvedBorder = RXNativeColor.hairline.cgColor
+            }
         }
+        border = resolvedBorder
+        borderWidth = isCardSelected ? 1.5 : (isHovered ? 1.0 : 0.75)
         let targetShadow: Float = isHovered && !isCardSelected ? 0.06 : 0
         let targetTransform = (isHovered && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
             ? CATransform3DMakeTranslation(0, 1.5, 0)
@@ -3110,8 +3157,10 @@ private final class HomeServerCardItem: NSCollectionViewItem {
     }
 
     private func updateStatusPulse(_ active: Bool, color: NSColor) {
-        statusDot.layer?.backgroundColor = color.cgColor
-        statusHalo.fillColor = color.withAlphaComponent(0.30).cgColor
+        view.effectiveAppearance.performAsCurrentDrawingAppearance {
+            statusDot.layer?.backgroundColor = color.cgColor
+            statusHalo.fillColor = color.withAlphaComponent(0.30).cgColor
+        }
         guard active, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             isPulsing = false
             statusHalo.removeAllAnimations()
@@ -3159,7 +3208,13 @@ private final class HomeServerCardItem: NSCollectionViewItem {
             renewalIcon.contentTintColor = tint
             renewalLabel.stringValue = badge.text
             renewalLabel.textColor = tint
-            renewalPill.layer?.backgroundColor = tint.withAlphaComponent(0.14).cgColor
+            renewalPill.layer?.backgroundColor = {
+                var color = NSColor.clear.cgColor
+                view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    color = tint.withAlphaComponent(0.14).cgColor
+                }
+                return color
+            }()
             renewalPill.isHidden = false
         } else {
             renewalPill.isHidden = true
@@ -3171,15 +3226,19 @@ private final class HomeServerCardItem: NSCollectionViewItem {
         if let session, session.phase == .connected, session.status.hasData {
             let status = session.status
             updateStatusPulse(!isCompact, color: RXNativeColor.success)
-            rail.layer?.backgroundColor = RXNativeColor.success.withAlphaComponent(0.9).cgColor
+            view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                rail.layer?.backgroundColor = RXNativeColor.success.withAlphaComponent(0.9).cgColor
+            }
             let os = status.system.releaseName.replacingOccurrences(of: " GNU/Linux", with: "").replacingOccurrences(of: " Linux", with: "")
             let upText = status.system.uptimeSec > 0 ? "up \(RXFormat.duration(status.system.uptimeSec))" : ""
             if let osImg = OSLogo.platformImage(for: status.system.releaseName) {
                 let tint = OSLogo.platformTintColor(for: status.system.releaseName)
                 subtitleIcon.image = osImg
                 subtitleIcon.contentTintColor = tint
-                subtitleBadge.layer?.backgroundColor = tint.withAlphaComponent(0.14).cgColor
-                subtitleBadge.layer?.borderColor = tint.withAlphaComponent(0.24).cgColor
+                view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    subtitleBadge.layer?.backgroundColor = tint.withAlphaComponent(0.14).cgColor
+                    subtitleBadge.layer?.borderColor = tint.withAlphaComponent(0.24).cgColor
+                }
                 subtitleBadge.layer?.borderWidth = 0.5
                 subtitleBadge.toolTip = status.system.releaseName
             } else {
@@ -3240,7 +3299,9 @@ private final class HomeServerCardItem: NSCollectionViewItem {
             loadIcon.contentTintColor = loadTint
             footerRight.textColor = loadTint
             footerRight.rxSetNumericText(String(format: "%.2f · %.2f", load1, Double(status.system.load5)), reset: resetMetrics)
-            loadBadge.layer?.backgroundColor = (loadRatio >= 0.75 ? loadTint.withAlphaComponent(0.12) : RXNativeColor.surfaceSunken.withAlphaComponent(0.7)).cgColor
+            view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                loadBadge.layer?.backgroundColor = (loadRatio >= 0.75 ? loadTint.withAlphaComponent(0.12) : RXNativeColor.surfaceSunken.withAlphaComponent(0.7)).cgColor
+            }
         } else {
             subtitleIcon.image = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)?
                 .withSymbolConfiguration(.init(pointSize: 9.5, weight: .medium))
@@ -3262,26 +3323,34 @@ private final class HomeServerCardItem: NSCollectionViewItem {
                 switch session.phase {
                 case .connected, .connecting:
                     updateStatusPulse(!isCompact, color: .systemOrange)
-                    rail.layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(0.85).cgColor
+                    view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                        rail.layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(0.85).cgColor
+                    }
                     stateIcon.image = NSImage(systemSymbolName: "bolt.horizontal.circle", accessibilityDescription: nil)
                     stateIcon.contentTintColor = .systemOrange
                     stateLabel.stringValue = String(localized: "Connecting…")
                 case let .failed(reason):
                     updateStatusPulse(false, color: .systemRed)
-                    rail.layer?.backgroundColor = NSColor.systemRed.withAlphaComponent(0.85).cgColor
+                    view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                        rail.layer?.backgroundColor = NSColor.systemRed.withAlphaComponent(0.85).cgColor
+                    }
                     stateIcon.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
                     stateIcon.contentTintColor = .systemRed
                     stateLabel.stringValue = reason
                 case .closed:
                     updateStatusPulse(false, color: RXNativeColor.inkTertiary)
-                    rail.layer?.backgroundColor = NSColor.secondaryLabelColor.withAlphaComponent(0.3).cgColor
+                    view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                        rail.layer?.backgroundColor = NSColor.secondaryLabelColor.withAlphaComponent(0.3).cgColor
+                    }
                     stateIcon.image = NSImage(systemSymbolName: "pause.circle", accessibilityDescription: nil)
                     stateIcon.contentTintColor = RXNativeColor.inkTertiary
                     stateLabel.stringValue = String(localized: "Live status paused")
                 }
             } else {
                 updateStatusPulse(false, color: NSColor.secondaryLabelColor.withAlphaComponent(0.45))
-                rail.layer?.backgroundColor = NSColor.secondaryLabelColor.withAlphaComponent(0.3).cgColor
+                view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    rail.layer?.backgroundColor = NSColor.secondaryLabelColor.withAlphaComponent(0.3).cgColor
+                }
                 stateIcon.image = NSImage(systemSymbolName: currentLiveEnabled ? "key" : "pause.circle", accessibilityDescription: nil)
                 stateIcon.contentTintColor = RXNativeColor.inkTertiary
                 stateLabel.stringValue = currentLiveEnabled
@@ -3344,6 +3413,12 @@ private final class HomeServerCardItem: NSCollectionViewItem {
 private final class HomeCardInteractiveView: NSView {
     var onClick: (() -> Void)?
     var onContextMenu: (() -> NSMenu?)?
+    var onAppearanceChange: (() -> Void)?
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        onAppearanceChange?()
+    }
 
     override func mouseUp(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
