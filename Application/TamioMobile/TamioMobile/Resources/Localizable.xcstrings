@@ -95779,6 +95779,142 @@
           }
         }
       }
+    },
+    "Model-Matched Icons in AI Assistant": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model-Matched Icons in AI Assistant"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI アシスタントでモデル別アイコンを表示"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 어시스턴트 모델별 브랜드 아이콘 표시"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 助手按模型匹配品牌图标"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 助手依模型顯示對應品牌圖示"
+          }
+        }
+      }
+    },
+    "AI Assistant now matches routed model names like auto/deepseek-v4.1-flash and github-copilot/gemini-4-hydrogen to their real model family and displays brand icons in reply footers, toolbar and welcome pills, and gateway model pickers on macOS and iOS.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI Assistant now matches routed model names like auto/deepseek-v4.1-flash and github-copilot/gemini-4-hydrogen to their real model family and displays brand icons in reply footers, toolbar and welcome pills, and gateway model pickers on macOS and iOS."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI アシスタントが auto/deepseek-v4.1-flash や github-copilot/gemini-4-hydrogen などのルーティング済みモデル名を実際のモデルファミリーに照合し、macOS と iOS の返信フッター、ツールバーやウェルカムカプセル、ゲートウェイのモデルピッカーにブランドアイコンを表示するようになりました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이제 AI 어시스턴트가 auto/deepseek-v4.1-flash, github-copilot/gemini-4-hydrogen 같은 라우팅된 모델 이름을 실제 모델 패밀리에 맞춰 판별하고, macOS 및 iOS의 응답 하단, 도구 막대/시작 화면 캡슐, 게이트웨이 모델 선택기에 브랜드 아이콘을 표시합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 助手现可按模型名本身识别 auto/deepseek-v4.1-flash、github-copilot/gemini-4-hydrogen 等网关路由模型，并在 macOS 和 iOS 的回复页脚、工具栏与欢迎页胶囊以及网关模型选择器中展示对应品牌图标。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 助手現可依模型名稱本身識別 auto/deepseek-v4.1-flash、github-copilot/gemini-4-hydrogen 等閘道路由模型，並在 macOS 與 iOS 的回覆頁尾、工具列與歡迎頁膠囊以及閘道模型選擇器中顯示對應品牌圖示。"
+          }
+        }
+      }
+    },
+    "iOS Live Network Card & macOS Composer Fixes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS Live Network Card & macOS Composer Fixes"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS ライブネットワークカードと macOS 入力欄の修正"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS 실시간 네트워크 카드 및 macOS 입력창 수정"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS 实时网络卡片与 macOS 输入框修复"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS 即時網路卡片與 macOS 輸入框修復"
+          }
+        }
+      }
+    },
+    "Fixed the iOS Home Live Network card title and Upload/Download captions being clipped, prevented the region hint from truncating, and kept the macOS AI composer container width stable so long lines and CJK IME input never disappear.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fixed the iOS Home Live Network card title and Upload/Download captions being clipped, prevented the region hint from truncating, and kept the macOS AI composer container width stable so long lines and CJK IME input never disappear."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS ホームのライブネットワークカードのタイトルと送信/受信ラベルの見切れ、地域ヒントの省略を修正し、macOS AI 入力欄のコンテナ幅を安定させることで長いテキストや日本語・中国語 IME 入力が消える問題を解消しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS 홈 실시간 네트워크 카드의 제목과 업로드/다운로드 라벨 잘림 및 지역 안내 문구 생략 문제를 수정하고, macOS AI 입력창 컨테이너 너비를 안정화하여 긴 입력과 CJK IME 조합 문자가 사라지지 않도록 했습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修复了 iOS 首页实时网络卡片标题与上传/下载标签被裁切、节点分布提示被省略的问题，并稳定了 macOS AI 输入框容器宽度，避免长文本和中文输入法候选文字消失或中断。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修復了 iOS 首頁即時網路卡片標題與上傳/下載標籤被裁切、節點分佈提示被省略的問題，並穩定了 macOS AI 輸入框容器寬度，避免長文字與中文輸入法組字消失或中斷。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

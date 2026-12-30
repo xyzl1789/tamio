@@ -79,7 +79,7 @@ public struct WhatsNewRelease: Identifiable, Sendable {
 
 public enum WhatsNewCatalog {
     public static var currentAppVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.4"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.5"
     }
 
     public static func releaseNotesURL(for version: String = currentAppVersion) -> URL {
@@ -100,6 +100,28 @@ public enum WhatsNewCatalog {
 
     public static var releases: [WhatsNewRelease] {
         [
+            WhatsNewRelease(
+                version: "1.0.5",
+                releaseNotesURL: releaseNotesURL(for: "1.0.5"),
+                features: [
+                    WhatsNewFeature(
+                        id: "ai-model-brand-icons",
+                        symbol: "cpu.fill",
+                        tint: .indigo,
+                        title: String(localized: "Model-Matched Icons in AI Assistant"),
+                        description: String(localized: "AI Assistant now matches routed model names like auto/deepseek-v4.1-flash and github-copilot/gemini-4-hydrogen to their real model family and displays brand icons in reply footers, toolbar and welcome pills, and gateway model pickers on macOS and iOS."),
+                        platform: .all
+                    ),
+                    WhatsNewFeature(
+                        id: "ios-live-network-card-and-mac-composer",
+                        symbol: "waveform.path.ecg.rectangle",
+                        tint: .blue,
+                        title: String(localized: "iOS Live Network Card & macOS Composer Fixes"),
+                        description: String(localized: "Fixed the iOS Home Live Network card title and Upload/Download captions being clipped, prevented the region hint from truncating, and kept the macOS AI composer container width stable so long lines and CJK IME input never disappear."),
+                        platform: .all
+                    ),
+                ]
+            ),
             WhatsNewRelease(
                 version: "1.0.4",
                 releaseNotesURL: releaseNotesURL(for: "1.0.4"),
