@@ -19,54 +19,89 @@ struct TamioMobileWidgets: WidgetBundle {
     }
 }
 
-// MARK: - Adaptive Palette (Light / Dark / AOD / Urgent Approval)
+// MARK: - Adaptive Palette (Dynamic UIColor for Live Display-Time Resolution)
+
+private func dynamicActivityColor(dark: UIColor, light: UIColor) -> Color {
+    Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? dark : light
+    })
+}
 
 private struct TamioActivityPalette {
-    let isDark: Bool
+    let isDynamic: Bool
     let isApproval: Bool
     let isAOD: Bool
 
+    static let islandDark = TamioActivityPalette(isDynamic: false, isApproval: false, isAOD: false)
+
+    static func lockScreen(isApproval: Bool, isAOD: Bool) -> TamioActivityPalette {
+        TamioActivityPalette(isDynamic: true, isApproval: isApproval, isAOD: isAOD)
+    }
+
     var primaryText: Color {
-        isDark ? .white : Color(red: 0.067, green: 0.071, blue: 0.102)
+        isDynamic
+            ? dynamicActivityColor(dark: .white, light: UIColor(red: 0.067, green: 0.071, blue: 0.102, alpha: 1))
+            : .white
     }
 
     var secondaryText: Color {
-        isDark ? .white.opacity(0.64) : Color(red: 0.067, green: 0.071, blue: 0.102).opacity(0.60)
+        isDynamic
+            ? dynamicActivityColor(dark: UIColor.white.withAlphaComponent(0.68), light: UIColor(red: 0.067, green: 0.071, blue: 0.102, alpha: 0.60))
+            : .white.opacity(0.64)
     }
 
     var tertiaryText: Color {
-        isDark ? .white.opacity(0.42) : Color(red: 0.067, green: 0.071, blue: 0.102).opacity(0.38)
-    }
-
-    var surfaceTint: Color {
-        if isApproval {
-            return isDark
-                ? Color(red: 0.18, green: 0.12, blue: 0.05).opacity(0.92)
-                : Color(red: 1.0, green: 0.96, blue: 0.90).opacity(0.92)
-        }
-        return isDark
-            ? Color(red: 0.067, green: 0.075, blue: 0.110).opacity(0.88)
-            : Color(red: 0.975, green: 0.978, blue: 0.992).opacity(0.90)
+        isDynamic
+            ? dynamicActivityColor(dark: UIColor.white.withAlphaComponent(0.45), light: UIColor(red: 0.067, green: 0.071, blue: 0.102, alpha: 0.38))
+            : .white.opacity(0.42)
     }
 
     var cardFill: Color {
-        isDark ? .white.opacity(0.075) : Color(red: 0.067, green: 0.071, blue: 0.102).opacity(0.045)
+        isDynamic
+            ? dynamicActivityColor(dark: UIColor.white.withAlphaComponent(0.08), light: UIColor(red: 0.067, green: 0.071, blue: 0.102, alpha: 0.045))
+            : .white.opacity(0.075)
     }
 
     var pillFill: Color {
-        isDark ? .white.opacity(0.11) : Color(red: 0.067, green: 0.071, blue: 0.102).opacity(0.065)
+        isDynamic
+            ? dynamicActivityColor(dark: UIColor.white.withAlphaComponent(0.12), light: UIColor(red: 0.067, green: 0.071, blue: 0.102, alpha: 0.065))
+            : .white.opacity(0.11)
     }
 
     var hairline: Color {
-        isDark ? .white.opacity(0.12) : Color(red: 0.067, green: 0.071, blue: 0.102).opacity(0.09)
+        isDynamic
+            ? dynamicActivityColor(dark: UIColor.white.withAlphaComponent(0.14), light: UIColor(red: 0.067, green: 0.071, blue: 0.102, alpha: 0.09))
+            : .white.opacity(0.12)
     }
 
     var trackFill: Color {
-        isDark ? .white.opacity(0.13) : Color(red: 0.067, green: 0.071, blue: 0.102).opacity(0.10)
+        isDynamic
+            ? dynamicActivityColor(dark: UIColor.white.withAlphaComponent(0.16), light: UIColor(red: 0.067, green: 0.071, blue: 0.102, alpha: 0.10))
+            : .white.opacity(0.13)
     }
 
     var dotRingColor: Color {
-        isDark ? Color(red: 0.067, green: 0.075, blue: 0.110) : Color(red: 0.975, green: 0.978, blue: 0.992)
+        isDynamic
+            ? dynamicActivityColor(
+                dark: UIColor(red: 0.067, green: 0.075, blue: 0.110, alpha: 1),
+                light: UIColor(red: 0.975, green: 0.978, blue: 0.992, alpha: 1)
+            )
+            : Color(red: 0.067, green: 0.075, blue: 0.110)
+    }
+
+    var reviewButtonText: Color {
+        isDynamic
+            ? dynamicActivityColor(dark: .black, light: .white)
+            : .black
+    }
+
+    var sshCountTint: Color {
+        isDynamic
+            ? dynamicActivityColor(
+                dark: UIColor(red: 0.48, green: 0.72, blue: 1.0, alpha: 1),
+                light: UIColor(red: 0.26, green: 0.48, blue: 0.96, alpha: 1)
+            )
+            : Color(red: 0.48, green: 0.72, blue: 1.0)
     }
 }
 
@@ -445,14 +480,14 @@ struct TamioSessionLiveActivity: Widget {
                         icon: "cpu",
                         label: "CPU",
                         percent: cpu,
-                        palette: TamioActivityPalette(isDark: true, isApproval: false, isAOD: false),
+                        palette: .islandDark,
                         compact: true
                     )
                     telemetryMetricCard(
                         icon: "memorychip",
                         label: String(localized: "MEM"),
                         percent: mem,
-                        palette: TamioActivityPalette(isDark: true, isApproval: false, isAOD: false),
+                        palette: .islandDark,
                         compact: true
                     )
                 }
@@ -556,12 +591,10 @@ struct TamioSessionLiveActivity: Widget {
 
 private struct LockScreenLiveActivityView: View {
     let context: ActivityViewContext<TamioSessionAttributes>
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
 
     private var palette: TamioActivityPalette {
-        TamioActivityPalette(
-            isDark: colorScheme == .dark || isLuminanceReduced,
+        .lockScreen(
             isApproval: context.state.mode == .aiAssistant && context.state.aiPhase == .awaitingApproval,
             isAOD: isLuminanceReduced
         )
@@ -584,7 +617,7 @@ private struct LockScreenLiveActivityView: View {
         let state = context.state
         let p = palette
         let phase = state.aiPhase ?? .thinking
-        let accent = aiPhaseAccentColor(phase, isDark: p.isDark)
+        let accent = aiPhaseAccentColor(phase, isDark: nil)
         let startedAt = state.aiStartedAt ?? context.attributes.startedAt
         let isCommand = isShellPreview(state.aiCommandPreview)
         let primaryStatus = (state.aiCommandPreview?.isEmpty == false) ? state.aiCommandPreview! : state.detail
@@ -614,9 +647,9 @@ private struct LockScreenLiveActivityView: View {
                             .fixedSize(horizontal: true, vertical: true)
                             .padding(.horizontal, 6.5)
                             .padding(.vertical, 2.5)
-                            .background(accent.opacity(p.isDark ? 0.20 : 0.13), in: Capsule())
+                            .background(accent.opacity(0.18), in: Capsule())
                             .overlay {
-                                Capsule().strokeBorder(accent.opacity(p.isDark ? 0.30 : 0.24), lineWidth: 0.5)
+                                Capsule().strokeBorder(accent.opacity(0.28), lineWidth: 0.5)
                             }
                     }
 
@@ -638,7 +671,7 @@ private struct LockScreenLiveActivityView: View {
                                     .foregroundStyle(p.secondaryText)
                                 Text(hosts)
                                     .font(.caption.weight(.medium))
-                                    .foregroundStyle(p.primaryText.opacity(0.80))
+                                    .foregroundStyle(p.primaryText.opacity(0.84))
                                     .lineLimit(1)
                             }
                         }
@@ -682,7 +715,7 @@ private struct LockScreenLiveActivityView: View {
                         .foregroundStyle(accent)
                     Text(primaryStatus)
                         .font(isCommand ? .caption.monospaced() : .caption)
-                        .foregroundStyle(p.primaryText.opacity(phase == .awaitingApproval ? 0.96 : 0.85))
+                        .foregroundStyle(p.primaryText.opacity(phase == .awaitingApproval ? 0.96 : 0.88))
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -695,7 +728,7 @@ private struct LockScreenLiveActivityView: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 8.5, weight: .bold))
                     }
-                    .foregroundStyle(p.isDark ? .black : .white)
+                    .foregroundStyle(p.reviewButtonText)
                     .padding(.horizontal, 8.5)
                     .padding(.vertical, 4)
                     .background(accent, in: Capsule())
@@ -715,22 +748,22 @@ private struct LockScreenLiveActivityView: View {
                             .foregroundStyle(accent)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3.5)
-                            .background(accent.opacity(p.isDark ? 0.20 : 0.12), in: Capsule())
+                            .background(accent.opacity(0.18), in: Capsule())
                     } else if state.backgroundSessionCount > 0 {
-                        let sshTint = Color(red: 0.26, green: 0.48, blue: 0.96)
+                        let sshTint = p.sshCountTint
                         Text(String(localized: "\(state.backgroundSessionCount) SSH"))
                             .font(.caption2.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(p.isDark ? Color(red: 0.48, green: 0.72, blue: 1.0) : sshTint)
+                            .foregroundStyle(sshTint)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3.5)
-                            .background(sshTint.opacity(p.isDark ? 0.20 : 0.12), in: Capsule())
+                            .background(sshTint.opacity(0.18), in: Capsule())
                     }
                 }
             }
             .padding(.horizontal, 11)
             .padding(.vertical, 8)
             .background(
-                phase == .awaitingApproval ? accent.opacity(p.isDark ? 0.16 : 0.12) : p.cardFill,
+                phase == .awaitingApproval ? accent.opacity(0.15) : p.cardFill,
                 in: RoundedRectangle(cornerRadius: 12, style: .continuous)
             )
             .overlay {
@@ -746,7 +779,7 @@ private struct LockScreenLiveActivityView: View {
     private var sshLockScreenBody: some View {
         let state = context.state
         let p = palette
-        let accent = sessionAccentColor(for: state, isDark: p.isDark)
+        let accent = sessionAccentColor(for: state, isDark: nil)
 
         return VStack(alignment: .leading, spacing: 11) {
             HStack(alignment: .center, spacing: 11) {
@@ -774,9 +807,9 @@ private struct LockScreenLiveActivityView: View {
                             .foregroundStyle(accent)
                             .padding(.horizontal, 5.5)
                             .padding(.vertical, 2)
-                            .background(accent.opacity(p.isDark ? 0.20 : 0.12), in: Capsule())
+                            .background(accent.opacity(0.18), in: Capsule())
                             .overlay {
-                                Capsule().strokeBorder(accent.opacity(p.isDark ? 0.28 : 0.20), lineWidth: 0.5)
+                                Capsule().strokeBorder(accent.opacity(0.28), lineWidth: 0.5)
                             }
                     }
 
@@ -909,7 +942,12 @@ private struct TamioQuickLaunchWidgetView: View {
     private var ink: Color { Color(uiColor: .label) }
     private var secondaryInk: Color { Color(uiColor: .secondaryLabel) }
     private var tileFill: Color { widgetCardBackground }
-    private var tileBorder: Color { isDark ? .white.opacity(0.08) : .black.opacity(0.05) }
+    private var tileBorder: Color {
+        dynamicActivityColor(
+            dark: UIColor.white.withAlphaComponent(0.08),
+            light: UIColor.black.withAlphaComponent(0.05)
+        )
+    }
 
     var body: some View {
         switch family {
@@ -1169,21 +1207,33 @@ private func isShellPreview(_ text: String?) -> Bool {
     return text.hasPrefix("$ ")
 }
 
-private func aiPhaseAccentColor(_ phase: TamioSessionAttributes.AIPhase, isDark: Bool) -> Color {
+private func aiPhaseAccentColor(_ phase: TamioSessionAttributes.AIPhase, isDark: Bool?) -> Color {
+    let dark: UIColor
+    let light: UIColor
     switch phase {
     case .thinking:
-        isDark ? Color(red: 0.70, green: 0.56, blue: 1.0) : Color(red: 0.42, green: 0.26, blue: 0.88)
+        dark = UIColor(red: 0.70, green: 0.56, blue: 1.0, alpha: 1)
+        light = UIColor(red: 0.42, green: 0.26, blue: 0.88, alpha: 1)
     case .runningTool:
-        isDark ? Color(red: 0.34, green: 0.82, blue: 0.98) : Color(red: 0.06, green: 0.48, blue: 0.78)
+        dark = UIColor(red: 0.34, green: 0.82, blue: 0.98, alpha: 1)
+        light = UIColor(red: 0.06, green: 0.48, blue: 0.78, alpha: 1)
     case .awaitingApproval:
-        isDark ? Color(red: 1.0, green: 0.68, blue: 0.24) : Color(red: 0.82, green: 0.42, blue: 0.02)
+        dark = UIColor(red: 1.0, green: 0.68, blue: 0.24, alpha: 1)
+        light = UIColor(red: 0.82, green: 0.42, blue: 0.02, alpha: 1)
     case .responding:
-        isDark ? Color(red: 0.44, green: 0.84, blue: 0.94) : Color(red: 0.06, green: 0.50, blue: 0.70)
+        dark = UIColor(red: 0.44, green: 0.84, blue: 0.94, alpha: 1)
+        light = UIColor(red: 0.06, green: 0.50, blue: 0.70, alpha: 1)
     case .completed:
-        isDark ? Color(red: 0.30, green: 0.88, blue: 0.56) : Color(red: 0.06, green: 0.56, blue: 0.32)
+        dark = UIColor(red: 0.30, green: 0.88, blue: 0.56, alpha: 1)
+        light = UIColor(red: 0.06, green: 0.56, blue: 0.32, alpha: 1)
     case .failed:
-        isDark ? Color(red: 1.0, green: 0.44, blue: 0.46) : Color(red: 0.82, green: 0.16, blue: 0.18)
+        dark = UIColor(red: 1.0, green: 0.44, blue: 0.46, alpha: 1)
+        light = UIColor(red: 0.82, green: 0.16, blue: 0.18, alpha: 1)
     }
+    if let isDark {
+        return Color(uiColor: isDark ? dark : light)
+    }
+    return dynamicActivityColor(dark: dark, light: light)
 }
 
 private func aiPhaseDotColor(_ phase: TamioSessionAttributes.AIPhase) -> Color {
@@ -1300,21 +1350,36 @@ private func aiBadgeIcon(
     }
 }
 
-private func sessionAccentColor(for state: TamioSessionAttributes.ContentState, isDark: Bool) -> Color {
-    if state.isGhostRemote {
-        return isDark ? Color(red: 0.72, green: 0.56, blue: 1.0) : Color(red: 0.44, green: 0.24, blue: 0.88)
+private func sessionAccentColor(for state: TamioSessionAttributes.ContentState, isDark: Bool?) -> Color {
+    let dark = state.isGhostRemote
+        ? UIColor(red: 0.72, green: 0.56, blue: 1.0, alpha: 1)
+        : UIColor(red: 0.45, green: 0.70, blue: 1.0, alpha: 1)
+    let light = state.isGhostRemote
+        ? UIColor(red: 0.44, green: 0.24, blue: 0.88, alpha: 1)
+        : UIColor(red: 0.16, green: 0.38, blue: 0.90, alpha: 1)
+    if let isDark {
+        return Color(uiColor: isDark ? dark : light)
     }
-    return isDark ? Color(red: 0.45, green: 0.70, blue: 1.0) : Color(red: 0.16, green: 0.38, blue: 0.90)
+    return dynamicActivityColor(dark: dark, light: light)
 }
 
-private func metricColor(for percent: Int, isDark: Bool) -> Color {
+private func metricColor(for percent: Int, isDark: Bool?) -> Color {
+    let dark: UIColor
+    let light: UIColor
     if percent >= 85 {
-        return isDark ? Color(red: 1.0, green: 0.40, blue: 0.40) : Color(red: 0.84, green: 0.18, blue: 0.20)
+        dark = UIColor(red: 1.0, green: 0.40, blue: 0.40, alpha: 1)
+        light = UIColor(red: 0.84, green: 0.18, blue: 0.20, alpha: 1)
+    } else if percent >= 65 {
+        dark = UIColor(red: 1.0, green: 0.68, blue: 0.24, alpha: 1)
+        light = UIColor(red: 0.84, green: 0.44, blue: 0.04, alpha: 1)
+    } else {
+        dark = UIColor(red: 0.30, green: 0.86, blue: 0.54, alpha: 1)
+        light = UIColor(red: 0.06, green: 0.58, blue: 0.32, alpha: 1)
     }
-    if percent >= 65 {
-        return isDark ? Color(red: 1.0, green: 0.68, blue: 0.24) : Color(red: 0.84, green: 0.44, blue: 0.04)
+    if let isDark {
+        return Color(uiColor: isDark ? dark : light)
     }
-    return isDark ? Color(red: 0.30, green: 0.86, blue: 0.54) : Color(red: 0.06, green: 0.58, blue: 0.32)
+    return dynamicActivityColor(dark: dark, light: light)
 }
 
 private func sessionBadgeIcon(
@@ -1378,7 +1443,7 @@ private func telemetryMetricCard(
     compact: Bool
 ) -> some View {
     let clamped = min(max(percent, 0), 100)
-    let tint = metricColor(for: clamped, isDark: palette.isDark)
+    let tint = metricColor(for: clamped, isDark: palette.isDynamic ? nil : true)
 
     return VStack(alignment: .leading, spacing: compact ? 4 : 5) {
         HStack(spacing: 4) {
