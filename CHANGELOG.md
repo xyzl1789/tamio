@@ -13,6 +13,9 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+### Fixed
+- **Fixed macOS AI Assistant composer hiding characters typed past ~240–260pt and interrupting CJK IME composition.** Moved off-width height probing in `MacComposerScrollView` onto a scratch TextKit 1 measurer so SwiftUI `sizeThatFits` probes never shrink the live `textContainer` (which wrapped subsequent text onto hidden lines below a 1-line clip rect), kept `cachedPreferredHeight` bound to the live width, stopped `updateNSView` from clobbering active `hasMarkedText()` IME composition or dropping first responder on unsolicited `requestedFocus` flips, and called `scrollRangeToVisible` after typing.
+
 ## [1.0.4] - 2026-12-29
 
 ### Changed

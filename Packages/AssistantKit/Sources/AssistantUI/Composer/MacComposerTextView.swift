@@ -70,6 +70,29 @@
         }
     }
 
+    enum MacComposerSyncPolicy {
+        static func shouldSyncText(
+            conversationChanged: Bool,
+            incomingText: String,
+            lastSyncedText: String,
+            currentEditorText: String,
+            hasMarkedText: Bool
+        ) -> Bool {
+            if conversationChanged {
+                return hasMarkedText || currentEditorText != incomingText
+            }
+            if incomingText == lastSyncedText {
+                return false
+            }
+            if incomingText != currentEditorText {
+                // Never clobber an active IME composition during unrelated SwiftUI updates;
+                // only force-clear when the draft was explicitly emptied on send.
+                return !hasMarkedText || incomingText.isEmpty
+            }
+            return false
+        }
+    }
+
     // MARK: - Imperative Editor Bridge
 
     @MainActor
@@ -140,8 +163,25 @@
         private var lastLayoutWidth: CGFloat = 0
         private var cachedPreferredHeight: CGFloat = 20
 
+        // Scratch TextKit 1 stack used when SwiftUI probes `sizeThatFits` at a width
+        // different from the live scroll view, preventing live `textContainer` mutation
+        // that otherwise wraps typed text onto hidden lines below a 1-line clip rect.
+        private let measureStorage = NSTextStorage()
+        private let measureLayoutManager = NSLayoutManager()
+        private let measureContainer = NSTextContainer(
+            size: NSSize(width: 240, height: CGFloat.greatestFiniteMagnitude)
+        )
+        private var measureStackConfigured = false
+
         var composerTextView: MacComposerNSTextView? {
             documentView as? MacComposerNSTextView
+        }
+
+        private func ensureMeasureStack() {
+            guard !measureStackConfigured else { return }
+            measureStackConfigured = true
+            measureStorage.addLayoutManager(measureLayoutManager)
+            measureLayoutManager.addTextContainer(measureContainer)
         }
 
         override var acceptsFirstResponder: Bool {
@@ -166,6 +206,14 @@
             if abs(textView.minSize.height - availableSize.height) > 0.5 {
                 textView.minSize = NSSize(width: 0, height: availableSize.height)
             }
+            if let textContainer = textView.textContainer,
+               abs(textContainer.containerSize.width - availableSize.width) > 0.5
+            {
+                textContainer.containerSize = NSSize(
+                    width: availableSize.width,
+                    height: .greatestFiniteMagnitude
+                )
+            }
             let targetHeight = max(availableSize.height, contentDocumentHeight(forWidth: availableSize.width))
             if abs(textView.frame.width - availableSize.width) > 0.5
                 || abs(textView.frame.height - targetHeight) > 0.5
@@ -173,10 +221,6 @@
                 textView.frame = NSRect(
                     origin: textView.frame.origin,
                     size: NSSize(width: availableSize.width, height: targetHeight)
-                )
-                textView.textContainer?.containerSize = NSSize(
-                    width: availableSize.width,
-                    height: .greatestFiniteMagnitude
                 )
             }
             if abs(lastLayoutWidth - availableSize.width) > 0.5 {
@@ -197,11 +241,21 @@
             let verticalInset = textView.textContainerInset.height * 2
             let minHeight = ceil(lineHeight + verticalInset)
             let measureWidth = width > 1 ? width : max(contentSize.width, 120)
-            if abs(textContainer.containerSize.width - measureWidth) > 0.5 {
-                textContainer.containerSize = NSSize(width: measureWidth, height: .greatestFiniteMagnitude)
+
+            let usedHeight: CGFloat
+            if abs(textContainer.containerSize.width - measureWidth) <= 0.5 {
+                layoutManager.ensureLayout(for: textContainer)
+                usedHeight = layoutManager.usedRect(for: textContainer).height
+            } else if let liveStorage = textView.textStorage, liveStorage.length > 0 {
+                ensureMeasureStack()
+                measureStorage.setAttributedString(liveStorage)
+                measureContainer.lineFragmentPadding = textContainer.lineFragmentPadding
+                measureContainer.containerSize = NSSize(width: measureWidth, height: .greatestFiniteMagnitude)
+                measureLayoutManager.ensureLayout(for: measureContainer)
+                usedHeight = measureLayoutManager.usedRect(for: measureContainer).height
+            } else {
+                return minHeight
             }
-            layoutManager.ensureLayout(for: textContainer)
-            let usedHeight = layoutManager.usedRect(for: textContainer).height
             return max(minHeight, ceil(usedHeight + verticalInset))
         }
 
@@ -218,7 +272,9 @@
             let maxHeight = ceil(lineHeight * CGFloat(max(1, maxLines)) + verticalInset)
             let docHeight = contentDocumentHeight(forWidth: width)
             let clamped = min(maxHeight, docHeight)
-            cachedPreferredHeight = clamped
+            if contentSize.width <= 1 || abs(width - contentSize.width) <= 0.5 {
+                cachedPreferredHeight = clamped
+            }
             return clamped
         }
 
@@ -699,21 +755,13 @@
                 coordinator.lastConversationID = conversationID
             }
 
-            let needsTextSync: Bool = if conversationChanged {
-                textView.hasMarkedText() || textView.string != text
-            } else if text == coordinator.lastSyncedText {
-                false
-            } else if text != textView.string {
-                if textView.hasMarkedText() {
-                    // Never clobber in-progress IME composition during unrelated SwiftUI updates.
-                    // Only sync if `text` genuinely changed externally (e.g. cleared on send or edited).
-                    true
-                } else {
-                    true
-                }
-            } else {
-                false
-            }
+            let needsTextSync = MacComposerSyncPolicy.shouldSyncText(
+                conversationChanged: conversationChanged,
+                incomingText: text,
+                lastSyncedText: coordinator.lastSyncedText,
+                currentEditorText: textView.string,
+                hasMarkedText: textView.hasMarkedText()
+            )
 
             if needsTextSync {
                 coordinator.performProgrammaticUpdate {
@@ -735,7 +783,9 @@
                 coordinator.lastWasEmpty = text.isEmpty
                 scrollView.invalidateComposerHeight(force: true)
             }
-            coordinator.lastSyncedText = text
+            if needsTextSync || !textView.hasMarkedText() {
+                coordinator.lastSyncedText = text
+            }
 
             if requestedFocus != coordinator.lastRequestedFocus {
                 coordinator.lastRequestedFocus = requestedFocus
@@ -744,13 +794,6 @@
                         guard let scrollView, let textView, let window = scrollView.window else { return }
                         if window.firstResponder !== textView {
                             window.makeFirstResponder(textView)
-                        }
-                    }
-                } else if scrollView.window?.firstResponder === textView {
-                    DispatchQueue.main.async { [weak scrollView, weak textView] in
-                        guard let scrollView, let textView, let window = scrollView.window else { return }
-                        if window.firstResponder === textView {
-                            window.makeFirstResponder(nil)
                         }
                     }
                 }
@@ -762,7 +805,8 @@
             nsView: MacComposerScrollView,
             context _: Context
         ) -> CGSize? {
-            let fallbackWidth = nsView.bounds.width > 1 ? nsView.bounds.width : 240
+            let liveWidth = nsView.contentSize.width > 1 ? nsView.contentSize.width : nsView.bounds.width
+            let fallbackWidth = liveWidth > 1 ? liveWidth : 240
             let measureWidth: CGFloat = if let w = proposal.width, w.isFinite, w > 1 {
                 w
             } else {
@@ -827,6 +871,7 @@
                     textView.needsDisplay = true
                 }
                 scrollView?.invalidateComposerHeight()
+                textView.scrollRangeToVisible(textView.selectedRange())
             }
 
             func handleMarkedTextChanged() {
@@ -835,6 +880,7 @@
                 let hasLive = !current.allSatisfy(\.isWhitespace)
                 parent.onHasLiveTextChanged(hasLive)
                 scrollView?.invalidateComposerHeight()
+                textView.scrollRangeToVisible(textView.selectedRange())
             }
 
             func handleFocusChanged(_ focused: Bool) {

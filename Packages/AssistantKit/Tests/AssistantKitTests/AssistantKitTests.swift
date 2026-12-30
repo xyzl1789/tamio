@@ -779,6 +779,61 @@ final class AssistantKitTests: XCTestCase {
             XCTAssertEqual(textView.string, "前缀组字中\n")
         }
 
+        func testMacComposerNarrowProbeDoesNotShrinkLiveTextContainer() {
+            let harness = makeMacComposerHarness(
+                initialText: "http://10.2.31.25:8011 首页帮我重新设计一下排版继续输入更多文字",
+                maxLines: 7
+            )
+            let scrollView = harness.scrollView
+            let textView = harness.textView
+            scrollView.frame = NSRect(x: 0, y: 0, width: 750, height: 22)
+            scrollView.layoutSubtreeIfNeeded()
+
+            let liveWidth = scrollView.contentSize.width
+            XCTAssertGreaterThan(liveWidth, 700)
+            let liveHeight = scrollView.preferredHeight(forWidth: liveWidth)
+            XCTAssertEqual(textView.textContainer?.containerSize.width ?? 0, liveWidth, accuracy: 0.5)
+
+            // SwiftUI probing at a narrow width must not mutate the live container or cached height.
+            let narrowHeight = scrollView.preferredHeight(forWidth: 240)
+            XCTAssertGreaterThan(narrowHeight, liveHeight)
+            XCTAssertEqual(textView.textContainer?.containerSize.width ?? 0, liveWidth, accuracy: 0.5)
+            XCTAssertEqual(scrollView.intrinsicContentSize.height, liveHeight, accuracy: 0.5)
+        }
+
+        func testMacComposerSyncPolicyPreservesActiveIMEComposition() {
+            // Unrelated SwiftUI update carrying stale draft must not clobber marked text.
+            XCTAssertFalse(
+                MacComposerSyncPolicy.shouldSyncText(
+                    conversationChanged: false,
+                    incomingText: "http://10.2.31.25:8011 首页帮我重新设计一下排",
+                    lastSyncedText: "http://10.2.31.25:8011 首页帮我重新设计一下",
+                    currentEditorText: "http://10.2.31.25:8011 首页帮我重新设计一下排ban",
+                    hasMarkedText: true
+                )
+            )
+            // Explicit clear on send still resets even during active IME composition.
+            XCTAssertTrue(
+                MacComposerSyncPolicy.shouldSyncText(
+                    conversationChanged: false,
+                    incomingText: "",
+                    lastSyncedText: "http://10.2.31.25:8011 首页帮我重新设计一下排",
+                    currentEditorText: "http://10.2.31.25:8011 首页帮我重新设计一下排ban",
+                    hasMarkedText: true
+                )
+            )
+            // External refill when not composing still syncs normally.
+            XCTAssertTrue(
+                MacComposerSyncPolicy.shouldSyncText(
+                    conversationChanged: false,
+                    incomingText: "重新填充文本",
+                    lastSyncedText: "旧文本",
+                    currentEditorText: "旧文本",
+                    hasMarkedText: false
+                )
+            )
+        }
+
         func testMacComposerLayoutMaintainsClickableHeightAndResetsAfterClear() {
             let harness = makeMacComposerHarness(initialText: "", maxLines: 5)
             let scrollView = harness.scrollView
