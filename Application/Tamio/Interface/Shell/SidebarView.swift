@@ -74,6 +74,62 @@ extension EnvironmentValues {
     }
 }
 
+/// Dynamic sidebar color tokens that avoid eagerly flattening
+/// `NSColor.labelColor.withAlphaComponent(...)` into a static Light-mode color (#19).
+private enum SidebarPalette {
+    private static func dynamic(light: NSColor, dark: NSColor) -> NSColor {
+        NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        }
+    }
+
+    static func icon(selected: Bool) -> NSColor {
+        dynamic(
+            light: NSColor(srgbRed: 0.11, green: 0.11, blue: 0.12, alpha: selected ? 1.0 : 0.82),
+            dark: NSColor(srgbRed: 0.96, green: 0.97, blue: 0.99, alpha: selected ? 1.0 : 0.90)
+        )
+    }
+
+    static let toolIcon = dynamic(
+        light: NSColor(srgbRed: 0.37, green: 0.38, blue: 0.41, alpha: 0.88),
+        dark: NSColor(srgbRed: 0.82, green: 0.84, blue: 0.88, alpha: 0.90)
+    )
+
+    static let sectionTitle = dynamic(
+        light: NSColor(srgbRed: 0.11, green: 0.11, blue: 0.12, alpha: 0.42),
+        dark: NSColor(srgbRed: 0.95, green: 0.96, blue: 0.99, alpha: 0.50)
+    )
+
+    static func badge(selected: Bool) -> NSColor {
+        dynamic(
+            light: NSColor(srgbRed: 0.11, green: 0.11, blue: 0.12, alpha: selected ? 0.58 : 0.46),
+            dark: NSColor(srgbRed: 0.95, green: 0.96, blue: 0.99, alpha: selected ? 0.74 : 0.62)
+        )
+    }
+
+    static func closeAll(hovered: Bool) -> NSColor {
+        dynamic(
+            light: NSColor(srgbRed: 0.11, green: 0.11, blue: 0.12, alpha: hovered ? 0.78 : 0.40),
+            dark: NSColor(srgbRed: 0.95, green: 0.96, blue: 0.99, alpha: hovered ? 0.88 : 0.52)
+        )
+    }
+
+    static let selectionFill = dynamic(
+        light: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.095),
+        dark: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.145)
+    )
+
+    static let closeHoverFill = dynamic(
+        light: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.10),
+        dark: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.16)
+    )
+
+    static let closeIconResting = dynamic(
+        light: NSColor(srgbRed: 0.11, green: 0.11, blue: 0.12, alpha: 0.52),
+        dark: NSColor(srgbRed: 0.95, green: 0.96, blue: 0.99, alpha: 0.68)
+    )
+}
+
 enum SidebarIcon: String {
     case home = "house"
     case assistant = "sparkles"
@@ -386,7 +442,7 @@ private final class SidebarViewController: NSViewController {
         container.translatesAutoresizingMaskIntoConstraints = false
         let label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: 11, weight: .semibold)
-        label.textColor = .labelColor.withAlphaComponent(0.26)
+        label.textColor = SidebarPalette.sectionTitle
         label.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(label)
         NSLayoutConstraint.activate([
@@ -651,7 +707,7 @@ private final class SidebarCloseButton: NSButton {
         image = NSImage(systemSymbolName: "xmark", accessibilityDescription: String(localized: "Close"))?
             .withSymbolConfiguration(.init(pointSize: 8.5, weight: .bold))
         imagePosition = .imageOnly
-        contentTintColor = .secondaryLabelColor
+        contentTintColor = SidebarPalette.closeIconResting
         wantsLayer = true
         layer?.cornerRadius = 9
         layer?.cornerCurve = .continuous
@@ -701,8 +757,8 @@ private final class SidebarCloseButton: NSButton {
 
     private func updateAppearance() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = isHovered ? NSColor.labelColor.withAlphaComponent(0.14).cgColor : nil
-            contentTintColor = isHovered ? .labelColor : .secondaryLabelColor
+            layer?.backgroundColor = isHovered ? SidebarPalette.closeHoverFill.cgColor : nil
+            contentTintColor = isHovered ? RXNativeColor.ink : SidebarPalette.closeIconResting
         }
     }
 }
@@ -713,22 +769,24 @@ private final class SidebarSessionsHeaderView: NSView {
     var menuProvider: (() -> NSMenu?)?
 
     private let closeAllButton = NSButton()
+    private let headerLabel = NSTextField(labelWithString: "")
+    private var isCloseHovered = false
     private var trackingArea: NSTrackingArea?
 
     init(title: String, showsCloseAll: Bool) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
 
-        let label = NSTextField(labelWithString: title)
-        label.font = .systemFont(ofSize: 11, weight: .semibold)
-        label.textColor = .labelColor.withAlphaComponent(0.26)
-        label.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(label)
+        headerLabel.stringValue = title
+        headerLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+        headerLabel.textColor = SidebarPalette.sectionTitle
+        headerLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(headerLabel)
 
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: 32),
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
-            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -3),
+            headerLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            headerLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -3),
         ])
 
         if showsCloseAll {
@@ -737,7 +795,7 @@ private final class SidebarSessionsHeaderView: NSView {
             closeAllButton.image = NSImage(systemSymbolName: "xmark.circle", accessibilityDescription: String(localized: "Close All Sessions"))?
                 .withSymbolConfiguration(.init(pointSize: 11.5, weight: .regular))
             closeAllButton.imagePosition = .imageOnly
-            closeAllButton.contentTintColor = .labelColor.withAlphaComponent(0.32)
+            closeAllButton.contentTintColor = SidebarPalette.closeAll(hovered: false)
             closeAllButton.toolTip = String(localized: "Close All Sessions")
             closeAllButton.target = self
             closeAllButton.action = #selector(handleCloseAll)
@@ -745,7 +803,7 @@ private final class SidebarSessionsHeaderView: NSView {
             addSubview(closeAllButton)
             NSLayoutConstraint.activate([
                 closeAllButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-                closeAllButton.centerYAnchor.constraint(equalTo: label.centerYAnchor),
+                closeAllButton.centerYAnchor.constraint(equalTo: headerLabel.centerYAnchor),
                 closeAllButton.widthAnchor.constraint(equalToConstant: 18),
                 closeAllButton.heightAnchor.constraint(equalToConstant: 18),
             ])
@@ -754,6 +812,14 @@ private final class SidebarSessionsHeaderView: NSView {
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            headerLabel.textColor = SidebarPalette.sectionTitle
+            closeAllButton.contentTintColor = SidebarPalette.closeAll(hovered: isCloseHovered)
+        }
+    }
 
     @objc private func handleCloseAll() {
         onCloseAll?()
@@ -777,11 +843,17 @@ private final class SidebarSessionsHeaderView: NSView {
     }
 
     override func mouseEntered(with _: NSEvent) {
-        closeAllButton.contentTintColor = .labelColor.withAlphaComponent(0.75)
+        isCloseHovered = true
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            closeAllButton.contentTintColor = SidebarPalette.closeAll(hovered: true)
+        }
     }
 
     override func mouseExited(with _: NSEvent) {
-        closeAllButton.contentTintColor = .labelColor.withAlphaComponent(0.32)
+        isCloseHovered = false
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            closeAllButton.contentTintColor = SidebarPalette.closeAll(hovered: false)
+        }
     }
 }
 
@@ -807,6 +879,9 @@ private final class SidebarRowView: NSView {
     private let isSelected: Bool
     private let closeButton = SidebarCloseButton()
     private weak var trailingAccessoriesView: NSView?
+    private weak var primaryIconView: NSImageView?
+    private weak var primaryBadgeLabel: NSTextField?
+    private var toolIconViews: [NSImageView] = []
     private var titleTrailingConstraint: NSLayoutConstraint?
     private var restingTitleTrailing: CGFloat = -10
     private var hoverTitleTrailing: CGFloat = -28
@@ -908,7 +983,12 @@ private final class SidebarRowView: NSView {
 
     private func updateHighlight() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = isSelected ? NSColor.labelColor.withAlphaComponent(0.155).cgColor : nil
+            layer?.backgroundColor = isSelected ? SidebarPalette.selectionFill.cgColor : nil
+            primaryIconView?.contentTintColor = SidebarPalette.icon(selected: isSelected)
+            primaryBadgeLabel?.textColor = SidebarPalette.badge(selected: isSelected)
+            for iv in toolIconViews {
+                iv.contentTintColor = SidebarPalette.toolIcon
+            }
         }
     }
 
@@ -930,13 +1010,14 @@ private final class SidebarRowView: NSView {
     ) {
         let iconView = NSImageView()
         iconView.image = icon.nsImage(size: metrics.iconSize * 0.92)
-        iconView.contentTintColor = .labelColor.withAlphaComponent(isSelected ? 1.0 : 0.8)
+        iconView.contentTintColor = SidebarPalette.icon(selected: isSelected)
         iconView.imageScaling = .scaleProportionallyDown
         iconView.translatesAutoresizingMaskIntoConstraints = false
+        primaryIconView = iconView
 
         let label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: metrics.fontSize, weight: isSelected ? .semibold : .regular)
-        label.textColor = .labelColor
+        label.textColor = RXNativeColor.ink
         label.lineBreakMode = .byTruncatingTail
         label.translatesAutoresizingMaskIntoConstraints = false
 
@@ -958,9 +1039,10 @@ private final class SidebarRowView: NSView {
         } else if badge > 0 {
             let badgeLabel = NSTextField(labelWithString: "\(badge)")
             badgeLabel.font = .systemFont(ofSize: 11, weight: isSelected ? .semibold : .regular)
-            badgeLabel.textColor = .labelColor.withAlphaComponent(isSelected ? 0.5 : 0.4)
+            badgeLabel.textColor = SidebarPalette.badge(selected: isSelected)
             badgeLabel.setContentHuggingPriority(.required, for: .horizontal)
             badgeLabel.translatesAutoresizingMaskIntoConstraints = false
+            primaryBadgeLabel = badgeLabel
             addSubview(badgeLabel)
             NSLayoutConstraint.activate([
                 badgeLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
@@ -990,7 +1072,7 @@ private final class SidebarRowView: NSView {
     ) {
         let label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: metrics.fontSize, weight: isSelected ? .semibold : .regular)
-        label.textColor = .labelColor
+        label.textColor = RXNativeColor.ink
         label.lineBreakMode = .byTruncatingMiddle
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
@@ -1004,12 +1086,13 @@ private final class SidebarRowView: NSView {
             for tool in openTools {
                 let iv = NSImageView()
                 iv.image = SidebarIcon(tool).nsImage(size: 11)
-                iv.contentTintColor = .secondaryLabelColor
+                iv.contentTintColor = SidebarPalette.toolIcon
                 iv.translatesAutoresizingMaskIntoConstraints = false
                 NSLayoutConstraint.activate([
                     iv.widthAnchor.constraint(equalToConstant: 12),
                     iv.heightAnchor.constraint(equalToConstant: 12),
                 ])
+                toolIconViews.append(iv)
                 icons.addArrangedSubview(iv)
             }
             addSubview(icons)
@@ -1044,7 +1127,7 @@ private final class SidebarRowView: NSView {
         let dot = SidebarDotView(color: closed ? RXNativeColor.inkTertiary : RXNativeColor.success, size: 6, pulse: false)
         let label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: metrics.fontSize - 1, weight: isSelected ? .semibold : .regular)
-        label.textColor = .labelColor
+        label.textColor = RXNativeColor.ink
         label.lineBreakMode = .byTruncatingMiddle
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(dot)
