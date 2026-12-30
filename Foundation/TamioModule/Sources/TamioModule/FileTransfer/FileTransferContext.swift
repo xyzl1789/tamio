@@ -56,9 +56,21 @@ public class FileTransferContext: ObservableObject, Identifiable, Equatable {
         }
     }
 
+    private let sftpOwnerID = UUID()
+
     // not really represents the connection status in real time
     // but we check and tag this each time we operate
-    @Published public var connected: Bool = false
+    @Published public var connected: Bool = false {
+        didSet {
+            guard connected != oldValue else { return }
+            let isUp = connected
+            let owner = sftpOwnerID
+            let machineID = machine.id
+            Task { @MainActor in
+                SFTPStatusCenter.shared.setConnected(isUp, owner: owner, machine: machineID)
+            }
+        }
+    }
     @Published public var processConnection: Bool = false
     @Published public private(set) var isSudoActive: Bool = false
 
@@ -149,6 +161,7 @@ public class FileTransferContext: ObservableObject, Identifiable, Equatable {
     }
 
     deinit {
+        SFTPStatusCenter.unregisterFromDeinit(owner: sftpOwnerID)
         existingShell?.destroyPermanently()
     }
 

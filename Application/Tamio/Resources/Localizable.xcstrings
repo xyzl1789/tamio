@@ -16543,6 +16543,40 @@
         }
       }
     },
+    "Connected · No metrics": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected · No metrics"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続済み · メトリクスなし"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연결됨 · 메트릭 없음"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已连接 · 无监控数据"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已連線 · 無監控資料"
+          }
+        }
+      }
+    },
     "Connecting…": {
       "localizations": {
         "en": {
@@ -56301,6 +56335,40 @@
         }
       }
     },
+    "SFTP connected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SFTP connected"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SFTP 接続済み"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SFTP 연결됨"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SFTP 已连接"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SFTP 已連線"
+          }
+        }
+      }
+    },
     "SFTP start folder": {
       "localizations": {
         "en": {
@@ -56791,6 +56859,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tamio 的連線引擎不支援 SSH 憑證與硬體安全金鑰。"
+          }
+        }
+      }
+    },
+    "SSH connected, but shell metrics are unavailable on this host.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH connected, but shell metrics are unavailable on this host."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH は接続されていますが、このホストではシェルメトリクスを取得できません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH에 연결되었지만 이 호스트에서 셸 메트릭을 가져올 수 없습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 已连接，但无法在此主机上获取监控数据。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 已連線，但無法在此主機上取得監控資料。"
           }
         }
       }

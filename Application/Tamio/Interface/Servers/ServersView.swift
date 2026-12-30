@@ -548,8 +548,24 @@ final class ServersViewController: NSViewController,
             sessionCancellables.removeValue(forKey: id)
         }
         for id in activeIDs where sessionCancellables[id] == nil {
-            guard let session = live.session(for: id) else { continue }
-            sessionCancellables[id] = session.$lastUpdate
+            let sftpChange = SFTPStatusCenter.shared.$connectedMachineIDs
+                .map { $0.contains(id) }
+                .removeDuplicates()
+                .map { _ in () }
+                .eraseToAnyPublisher()
+            let combined: AnyPublisher<Void, Never>
+            if let session = live.session(for: id) {
+                combined = Publishers.Merge4(
+                    session.$lastUpdate.map { _ in () },
+                    session.$phase.map { _ in () },
+                    session.$metricsUnavailable.map { _ in () },
+                    sftpChange
+                )
+                .eraseToAnyPublisher()
+            } else {
+                combined = sftpChange
+            }
+            sessionCancellables[id] = combined
                 .receive(on: RunLoop.main)
                 .sink { [weak self] _ in
                     guard let self else { return }
@@ -666,13 +682,18 @@ final class ServersViewController: NSViewController,
         var online = 0
         var offline = 0
         var connecting = 0
+        let sftpConnected = SFTPStatusCenter.shared.connectedMachineIDs
         for machine in all {
+            if sftpConnected.contains(machine.id) {
+                online += 1
+                continue
+            }
             guard let s = live.session(for: machine.id) else { continue }
-            if s.phase == .connected && s.status.hasData {
+            if s.phase == .connected && (s.status.hasData || s.metricsUnavailable) {
                 online += 1
             } else if case .failed = s.phase {
                 offline += 1
-            } else {
+            } else if s.phase == .connecting || s.phase == .connected {
                 connecting += 1
             }
         }
@@ -1965,6 +1986,8 @@ private final class MacServerBentoCardView: NSView {
         } else {
             osBadge.isHidden = true
         }
+        let sftpConnected = lastMachineID.map { SFTPStatusCenter.shared.isConnected($0) } ?? false
+        statePill.toolTip = nil
         if let cpu = state.cpu, let mem = state.memory {
             currentTint = RXNativeColor.success
             cpuPill.update(percent: cpu, color: RXNativeColor.usage(cpu, base: RXNativeColor.accent), reset: reset)
@@ -1984,6 +2007,33 @@ private final class MacServerBentoCardView: NSView {
             cpuPill.isHidden = false
             memPill.isHidden = false
             statePill.isHidden = true
+            metricsRow.isHidden = false
+        } else if sftpConnected {
+            currentTint = RXNativeColor.success
+            cpuPill.isHidden = true
+            memPill.isHidden = true
+            diskPill.isHidden = true
+            netLabel.isHidden = true
+            statePill.stringValue = "● \(String(localized: "SFTP connected"))"
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                statePill.textColor = RXNativeColor.success
+                statePill.layer?.backgroundColor = RXNativeColor.success.withAlphaComponent(0.14).cgColor
+            }
+            statePill.isHidden = false
+            metricsRow.isHidden = false
+        } else if let session, session.phase == .connected, session.metricsUnavailable {
+            currentTint = RXNativeColor.success
+            cpuPill.isHidden = true
+            memPill.isHidden = true
+            diskPill.isHidden = true
+            netLabel.isHidden = true
+            statePill.stringValue = "● \(String(localized: "Connected · No metrics"))"
+            statePill.toolTip = String(localized: "SSH connected, but shell metrics are unavailable on this host.")
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                statePill.textColor = RXNativeColor.success
+                statePill.layer?.backgroundColor = RXNativeColor.success.withAlphaComponent(0.14).cgColor
+            }
+            statePill.isHidden = false
             metricsRow.isHidden = false
         } else if case .failed = phase {
             currentTint = RXNativeColor.danger
