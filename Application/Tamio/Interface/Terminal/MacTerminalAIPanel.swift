@@ -1070,17 +1070,46 @@ private final class AIPanelQuickCardNSView: NSView {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
+    private var isSubmittingQuickAction = false
+    private var lastTriggerAt: Date = .distantPast
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isHidden, alphaValue > 0.01 else { return nil }
+        let local = convert(point, from: superview)
+        return bounds.contains(local) ? self : nil
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
         addTrackingArea(area)
         tracking = area
     }
 
     override func mouseEntered(with _: NSEvent) { isHovered = true; updateColors() }
     override func mouseExited(with _: NSEvent) { isHovered = false; updateColors() }
-    override func mouseDown(with _: NSEvent) { action() }
+    override func mouseDown(with _: NSEvent) {
+        let now = Date()
+        guard now.timeIntervalSince(lastTriggerAt) > 0.35, !isSubmittingQuickAction else { return }
+        lastTriggerAt = now
+        isSubmittingQuickAction = true
+        alphaValue = 0.72
+        action()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            self?.isSubmittingQuickAction = false
+            self?.alphaValue = 1.0
+        }
+    }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -1268,12 +1297,17 @@ private final class MacLiveSSHOperationStripNSView: NSView {
 
     func preferredHeight(forWidth width: CGFloat) -> CGFloat {
         if commandScroll.isHidden { return 34 }
-        let c = commandLabel.widthAnchor.constraint(equalToConstant: max(120, width - 48))
-        c.priority = .init(999)
-        c.isActive = true
-        let h = commandLabel.fittingSize.height
-        c.isActive = false
-        return min(104, max(44, 34 + h))
+        // Measure text purely with boundingRect; activating constraints or calling
+        // fittingSize during SwiftUI sizeThatFits dirties the window constraint engine
+        // and crashes AppKit when dragging/resizing the AI Assistant window.
+        let maxTextWidth = max(120, width - 48)
+        let font = commandLabel.font ?? .monospacedSystemFont(ofSize: 11, weight: .regular)
+        let rect = (commandLabel.stringValue as NSString).boundingRect(
+            with: NSSize(width: maxTextWidth, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font]
+        )
+        return min(104, max(44, 34 + ceil(rect.height)))
     }
 }
 

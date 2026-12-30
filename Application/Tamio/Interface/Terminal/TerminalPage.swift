@@ -484,8 +484,7 @@ private struct TerminalLiveAIBannerBridge: NSViewRepresentable {
         let raw = proposal.width ?? 600
         guard raw.isFinite, raw > 0 else { return nil }
         let w = max(240, raw)
-        nsView.frame = NSRect(x: 0, y: 0, width: w, height: 60)
-        return CGSize(width: w, height: min(56, max(30, nsView.fittingSize.height)))
+        return CGSize(width: w, height: nsView.preferredHeight(forWidth: w))
     }
 }
 
@@ -596,6 +595,19 @@ private final class TerminalLiveAIBannerNSView: NSView {
             textScroll.isHidden = true
             toolTip = nil
         }
+    }
+
+    func preferredHeight(forWidth width: CGFloat) -> CGFloat {
+        if textScroll.isHidden { return 30 }
+        // Measure without mutating frame or Auto Layout constraints during sizeThatFits.
+        let maxTextWidth = max(120, width - 250)
+        let font = textLabel.font ?? .monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        let rect = (textLabel.stringValue as NSString).boundingRect(
+            with: NSSize(width: maxTextWidth, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font]
+        )
+        return min(56, max(30, 12 + ceil(rect.height)))
     }
 
     @objc private func onInspectTapped() { onInspect?() }

@@ -882,9 +882,7 @@ private struct MacAssistantLiveSSHStripBridge: NSViewRepresentable {
         let raw = proposal.width ?? 480
         guard raw.isFinite, raw > 0 else { return nil }
         let w = max(240, raw)
-        nsView.frame = NSRect(x: 0, y: 0, width: w, height: 60)
-        let h = nsView.fittingSize.height
-        return CGSize(width: w, height: min(84, max(32, h)))
+        return CGSize(width: w, height: nsView.preferredHeight(forWidth: w))
     }
 }
 
@@ -998,5 +996,18 @@ private final class MacAssistantLiveSSHStripNSView: NSView {
             cmdScroll.isHidden = true
             toolTip = nil
         }
+    }
+
+    func preferredHeight(forWidth width: CGFloat) -> CGFloat {
+        if cmdScroll.isHidden { return 32 }
+        // Measure without mutating frame or Auto Layout constraints during sizeThatFits.
+        let maxTextWidth = max(120, width - 220)
+        let font = cmdLabel.font ?? .monospacedSystemFont(ofSize: 11, weight: .regular)
+        let rect = (cmdLabel.stringValue as NSString).boundingRect(
+            with: NSSize(width: maxTextWidth, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font]
+        )
+        return min(84, max(32, 14 + ceil(rect.height)))
     }
 }
