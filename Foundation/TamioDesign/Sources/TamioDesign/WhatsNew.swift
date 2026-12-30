@@ -79,7 +79,7 @@ public struct WhatsNewRelease: Identifiable, Sendable {
 
 public enum WhatsNewCatalog {
     public static var currentAppVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.8"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.9"
     }
 
     public static func releaseNotesURL(for version: String = currentAppVersion) -> URL {
@@ -100,6 +100,28 @@ public enum WhatsNewCatalog {
 
     public static var releases: [WhatsNewRelease] {
         [
+            WhatsNewRelease(
+                version: "1.0.9",
+                releaseNotesURL: releaseNotesURL(for: "1.0.9"),
+                features: [
+                    WhatsNewFeature(
+                        id: "macos-liquid-glass-buttons-and-pickers",
+                        symbol: "sparkles",
+                        tint: .indigo,
+                        title: String(localized: "macOS 26 Liquid Glass Buttons & Pickers"),
+                        description: String(localized: "Upgraded RXNativeButton, RXMailCategoryPickerView, and SwiftUI RXButtonStyle on macOS 26+ to native NSGlassEffectView and NSGlassEffectContainerView capsules with crisp optical centering and automatic fallbacks on macOS 14–15."),
+                        platform: .all
+                    ),
+                    WhatsNewFeature(
+                        id: "macos-whatsnew-dismiss-fix",
+                        symbol: "checkmark.circle.fill",
+                        tint: .green,
+                        title: String(localized: "Fixed macOS What’s New Sheet Dismiss"),
+                        description: String(localized: "Wired explicit endSheet dismissal for AppKit-presented What’s New sheets in Settings › About so clicking Continue always closes the card immediately."),
+                        platform: .all
+                    ),
+                ]
+            ),
             WhatsNewRelease(
                 version: "1.0.8",
                 releaseNotesURL: releaseNotesURL(for: "1.0.8"),

@@ -13,6 +13,14 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+## [1.0.9] - 2026-12-30
+
+### Changed
+- **Upgraded macOS buttons and Picker bars to native macOS 26 Liquid Glass.** Migrated `RXNativeButton` (`.primary`, `.secondary`, `.tonal`, `.destructive`, keeping `.ghost` lightweight), `RXMailCategoryPickerView` / `RXMailPickerPillNSView` (wrapped in `NSGlassEffectContainerView` for single-pass GPU fusion), and SwiftUI `RXButtonStyle` (`.bordered`, `.primary`, `.danger`) to native `NSGlassEffectView` / `.glassEffect()` with no extra white rim layers, click pass-through directly to `NSButton`, and automatic fallbacks on macOS 14–15 or Reduce Transparency.
+
+### Fixed
+- **Fixed macOS “What’s New” sheet not closing when clicking Continue from Settings › About.** Added an explicit `onClose` callback to `MacWhatsNewSheet` and wired both AppKit `beginSheet` call sites (`AboutSettingsVC.openWhatsNew` and `MacAboutWindowVC.openWhatsNew`) to call `endSheet(sheet)`, since SwiftUI’s `@Environment(\.dismiss)` is disconnected from a host `NSWindow`.
+
 ## [1.0.8] - 2026-12-30
 
 ### Fixed

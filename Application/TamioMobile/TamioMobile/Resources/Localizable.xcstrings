@@ -96527,6 +96527,142 @@
           }
         }
       }
+    },
+    "macOS 26 Liquid Glass Buttons & Pickers": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 26 Liquid Glass Buttons & Pickers"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 26 Liquid Glass のボタンとピッカー"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 26 Liquid Glass 버튼 및 피커"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 26 原生 Liquid Glass 按钮与 Picker"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 26 原生 Liquid Glass 按鈕與 Picker"
+          }
+        }
+      }
+    },
+    "Upgraded RXNativeButton, RXMailCategoryPickerView, and SwiftUI RXButtonStyle on macOS 26+ to native NSGlassEffectView and NSGlassEffectContainerView capsules with crisp optical centering and automatic fallbacks on macOS 14–15.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upgraded RXNativeButton, RXMailCategoryPickerView, and SwiftUI RXButtonStyle on macOS 26+ to native NSGlassEffectView and NSGlassEffectContainerView capsules with crisp optical centering and automatic fallbacks on macOS 14–15."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 26 以降で RXNativeButton・RXMailCategoryPickerView・SwiftUI RXButtonStyle をネイティブの NSGlassEffectView／NSGlassEffectContainerView カプセルへアップグレードし、macOS 14–15 では自動的に従来表示へフォールバックします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 26 이상에서 RXNativeButton, RXMailCategoryPickerView, SwiftUI RXButtonStyle을 네이티브 NSGlassEffectView 및 NSGlassEffectContainerView 캡슐로 업그레이드했으며 macOS 14–15에서는 자동으로 기존 스타일로 대체됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 macOS 26+ 上将 RXNativeButton、RXMailCategoryPickerView 与 SwiftUI RXButtonStyle 升级为原生 NSGlassEffectView / NSGlassEffectContainerView 玻璃胶囊，保持视觉居中并在 macOS 14–15 自动回退。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 macOS 26+ 上將 RXNativeButton、RXMailCategoryPickerView 與 SwiftUI RXButtonStyle 升級為原生 NSGlassEffectView / NSGlassEffectContainerView 玻璃膠囊，保持視覺置中並在 macOS 14–15 自動回退。"
+          }
+        }
+      }
+    },
+    "Fixed macOS What’s New Sheet Dismiss": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fixed macOS What’s New Sheet Dismiss"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS「新機能」シートが閉じない問題を修正"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS '새로운 기능' 시트가 닫히지 않는 문제 수정"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修复 macOS「新功能」卡片无法关闭"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修復 macOS「新功能」卡片無法關閉"
+          }
+        }
+      }
+    },
+    "Wired explicit endSheet dismissal for AppKit-presented What’s New sheets in Settings › About so clicking Continue always closes the card immediately.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wired explicit endSheet dismissal for AppKit-presented What’s New sheets in Settings › About so clicking Continue always closes the card immediately."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定 › このアプリについて から AppKit 経由で表示する「新機能」シートに明示的な endSheet 終了処理を接続し、「続ける」クリックで確実に閉じるよう修正しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설정 › 정보에서 AppKit으로 표시되는 '새로운 기능' 시트에 명시적 endSheet 닫기 동작을 연결해 계속을 클릭하면 즉시 닫히도록 수정했습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为「设置 › 关于」中通过 AppKit beginSheet 呈递的「新功能」卡片接入显式 endSheet 关闭回调，点击「继续」后可立即关闭。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "為「設定 › 關於」中透過 AppKit beginSheet 呈現的「新功能」卡片接入顯式 endSheet 關閉回呼，點擊「繼續」後可立即關閉。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
