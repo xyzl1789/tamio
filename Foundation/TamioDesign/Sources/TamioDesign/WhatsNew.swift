@@ -120,6 +120,14 @@ public enum WhatsNewCatalog {
                         description: String(localized: "Fixed the iOS Home Live Network card title and Upload/Download captions being clipped, prevented the region hint from truncating, and kept the macOS AI composer container width stable so long lines and CJK IME input never disappear."),
                         platform: .all
                     ),
+                    WhatsNewFeature(
+                        id: "message-attachments-alignment",
+                        symbol: "paperclip",
+                        tint: .teal,
+                        title: String(localized: "Compact Sent Attachment Alignment"),
+                        description: String(localized: "Sent attachment chips in AI Assistant now hug tightly above right-aligned user message bubbles on macOS and iOS instead of stretching a horizontal scroll view across the full row, scrolling only when chips overflow."),
+                        platform: .all
+                    ),
                 ]
             ),
             WhatsNewRelease(

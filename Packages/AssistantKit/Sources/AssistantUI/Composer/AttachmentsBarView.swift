@@ -80,39 +80,46 @@ public struct MessageAttachmentsView: View {
     }
 
     public var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(attachments) { attachment in
-                    AttachmentChip(
-                        attachment: attachment,
-                        zoomNamespace: zoomNamespace,
-                        onPreview: { previewTarget = attachment },
-                        onRemove: nil
-                    )
-                    .contextMenu {
-                        Button {
-                            previewTarget = attachment
-                        } label: {
-                            Label(String(localized: "Preview", bundle: .module), systemImage: "eye")
-                        }
-                        if let onAddToInput, attachment.kind == .generatedFile {
-                            Button {
-                                onAddToInput(attachment)
-                            } label: {
-                                Label(String(localized: "Add to Input", bundle: .module), systemImage: "plus.bubble")
-                            }
-                        }
-                        #if os(macOS)
-                            if attachment.kind == .generatedFile, let data = attachment.resolvedGeneratedFileData {
-                                Button {
-                                    AssistantGeneratedFileExporter.saveWithPanel(name: attachment.name, data: data)
-                                } label: {
-                                    Label(String(localized: "Save File…", bundle: .module), systemImage: "square.and.arrow.down")
-                                }
-                            }
-                        #endif
+        let row = HStack(spacing: 8) {
+            ForEach(attachments) { attachment in
+                AttachmentChip(
+                    attachment: attachment,
+                    zoomNamespace: zoomNamespace,
+                    onPreview: { previewTarget = attachment },
+                    onRemove: nil
+                )
+                .contextMenu {
+                    Button {
+                        previewTarget = attachment
+                    } label: {
+                        Label(String(localized: "Preview", bundle: .module), systemImage: "eye")
                     }
+                    if let onAddToInput, attachment.kind == .generatedFile {
+                        Button {
+                            onAddToInput(attachment)
+                        } label: {
+                            Label(String(localized: "Add to Input", bundle: .module), systemImage: "plus.bubble")
+                        }
+                    }
+                    #if os(macOS)
+                        if attachment.kind == .generatedFile, let data = attachment.resolvedGeneratedFileData {
+                            Button {
+                                AssistantGeneratedFileExporter.saveWithPanel(name: attachment.name, data: data)
+                            } label: {
+                                Label(String(localized: "Save File…", bundle: .module), systemImage: "square.and.arrow.down")
+                            }
+                        }
+                    #endif
                 }
+            }
+        }
+
+        // Hug attachment chips tightly when they fit so right-aligned user bubbles
+        // do not stretch a horizontal ScrollView across the entire row on macOS.
+        ViewThatFits(in: .horizontal) {
+            row
+            ScrollView(.horizontal, showsIndicators: false) {
+                row
             }
         }
         .sheet(item: $previewTarget) { attachment in

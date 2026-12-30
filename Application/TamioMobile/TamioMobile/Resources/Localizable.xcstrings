@@ -95915,6 +95915,74 @@
           }
         }
       }
+    },
+    "Compact Sent Attachment Alignment": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compact Sent Attachment Alignment"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "送信済み添付チップの配置を改善"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "전송된 첨부 칩 정렬 개선"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已发送附件胶囊紧凑对齐"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已傳送附件膠囊緊湊對齊"
+          }
+        }
+      }
+    },
+    "Sent attachment chips in AI Assistant now hug tightly above right-aligned user message bubbles on macOS and iOS instead of stretching a horizontal scroll view across the full row, scrolling only when chips overflow.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent attachment chips in AI Assistant now hug tightly above right-aligned user message bubbles on macOS and iOS instead of stretching a horizontal scroll view across the full row, scrolling only when chips overflow."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS と iOS の AI アシスタントで送信済み添付チップが横スクロール領域として行全体に広がらなくなり、右揃えのユーザー吹き出しの直上にコンパクトに表示され、あふれた場合のみ横スクロールするようになりました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 및 iOS AI 어시스턴트에서 전송된 첨부 칩이 가로 스크롤 영역으로 행 전체에 늘어나지 않고 오른쪽 정렬된 사용자 말풍선 바로 위에 밀착 표시되며, 넘칠 때만 가로 스크롤됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 和 iOS 的 AI 助手中，已发送附件胶囊不再被横向滚动容器拉伸至整行，而是紧贴右对齐用户消息气泡上方显示，仅在超出宽度时横向滚动。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 與 iOS 的 AI 助手中，已傳送附件膠囊不再被橫向捲動容器拉伸至整行，而是緊貼右對齊使用者訊息氣泡上方顯示，僅在超出寬度時橫向捲動。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
