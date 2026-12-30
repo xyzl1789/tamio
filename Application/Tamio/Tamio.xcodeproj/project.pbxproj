@@ -27,6 +27,7 @@
 		25CDF552B46CD7D4EBC96C45 /* MacProcessesAndContainers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 808348FC62417BEE869E4ED1 /* MacProcessesAndContainers.swift */; };
 		2B6242749F6B87A0ECB35D0B /* MacStatusItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FECAE3A90867AFF08FC69C1 /* MacStatusItem.swift */; };
 		2C0111FD368DF8C0E760ED03 /* MacAssistantPopovers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70D71CB8FCEABA797493A800 /* MacAssistantPopovers.swift */; };
+		2C7D77181BC8F15889C88E2E /* MacAgentsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2C199BBC47C4F76B36F30BD /* MacAgentsTab.swift */; };
 		2CF9355F185C210EA397816B /* SSHAgentKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48D5E8A396EAF04D64CDAFCD /* SSHAgentKeys.swift */; };
 		2E4369F69EA9DF974DF27F6A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5BF8E05669BAD48CA9ADC146 /* Assets.xcassets */; };
 		2F609EB69F20470FF1BE9E8D /* skills in Resources */ = {isa = PBXBuildFile; fileRef = 95B1005E04E501D384F8AEED /* skills */; };
@@ -185,6 +186,7 @@
 		E988D91DA0615DD582AF24E9 /* TamioTerminal */ = {isa = PBXFileReference; lastKnownFileType = folder; name = TamioTerminal; path = ../../Foundation/TamioTerminal; sourceTree = SOURCE_ROOT; };
 		E99219BE0CE6164C4625BB6C /* TamioAssistant */ = {isa = PBXFileReference; lastKnownFileType = folder; name = TamioAssistant; path = ../../Foundation/TamioAssistant; sourceTree = SOURCE_ROOT; };
 		E9D95BD46C45D856C39E3568 /* PresentError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresentError.swift; sourceTree = "<group>"; };
+		F2C199BBC47C4F76B36F30BD /* MacAgentsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAgentsTab.swift; sourceTree = "<group>"; };
 		F42B19215937CD8331FA07FC /* TerminalManager+Context.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalManager+Context.swift"; sourceTree = "<group>"; };
 		F5BD85D2A70187112CEC7FAB /* MachineStatus */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MachineStatus; path = ../../Foundation/MachineStatus; sourceTree = SOURCE_ROOT; };
 		F83F1AFF22EB00B4B6D74EEF /* AlignedWithContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlignedWithContent.swift; sourceTree = "<group>"; };
@@ -256,6 +258,7 @@
 		24F23FA7E95240C2A8404D0A /* Monitor */ = {
 			isa = PBXGroup;
 			children = (
+				F2C199BBC47C4F76B36F30BD /* MacAgentsTab.swift */,
 				1331A09CA06BF20442B6E738 /* MacChartsDashboard.swift */,
 				808348FC62417BEE869E4ED1 /* MacProcessesAndContainers.swift */,
 				BC9ACCCD82006879E4BFB703 /* MonitorPage.swift */,
@@ -665,6 +668,7 @@
 				1712F0346228EAD47B28C9F8 /* Mac.swift in Sources */,
 				12F2F8B92D3CFE7EFBF2D1A0 /* MacAIProviderIconView.swift in Sources */,
 				0DEB5F34752A4FA94445C87A /* MacAIProvidersSheet.swift in Sources */,
+				2C7D77181BC8F15889C88E2E /* MacAgentsTab.swift in Sources */,
 				2C0111FD368DF8C0E760ED03 /* MacAssistantPopovers.swift in Sources */,
 				51EE828C5750360F38515734 /* MacAssistantSidebar.swift in Sources */,
 				35CDF942D717AAAD7FCCFC9A /* MacAssistantView.swift in Sources */,

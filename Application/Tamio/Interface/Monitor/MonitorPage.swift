@@ -46,7 +46,7 @@ private struct MonitorPageBridge: NSViewControllerRepresentable {
 
 @MainActor
 final class MonitorPageViewController: NSViewController {
-    private enum Mode: Int { case overview, charts, processes, containers }
+    private enum Mode: Int { case overview, charts, processes, containers, agents }
 
     private var session: MonitorSession
     private let store = TamioStore.shared
@@ -69,6 +69,7 @@ final class MonitorPageViewController: NSViewController {
     private var chartsVC: MacChartsViewController?
     private var processesVC: MacProcessesViewController?
     private var containersVC: MacContainersViewController?
+    private var agentsVC: MacAgentsViewController?
 
     init(session: MonitorSession) {
         self.session = session
@@ -133,6 +134,7 @@ final class MonitorPageViewController: NSViewController {
             case "charts": .charts
             case "processes": .processes
             case "containers": .containers
+            case "agents": .agents
             default: .overview
             }
             self.updateModePicker(animated: true)
@@ -302,6 +304,13 @@ final class MonitorPageViewController: NSViewController {
             containersVC = vc
             vc.updateSession(session)
             embedNative(vc)
+        case .agents:
+            contentScroll.isHidden = true
+            nativeContainer.isHidden = false
+            let vc = agentsVC ?? MacAgentsViewController(session: session)
+            agentsVC = vc
+            vc.updateSession(session)
+            embedNative(vc)
         }
     }
 
@@ -338,12 +347,14 @@ final class MonitorPageViewController: NSViewController {
             RXMailPickerItem(id: "charts", title: String(localized: "Charts"), systemImage: "chart.xyaxis.line", tint: RXNativeColor.accent, showsTitleWhenUnselected: true),
             RXMailPickerItem(id: "processes", title: String(localized: "Processes"), systemImage: "list.bullet.rectangle", tint: RXNativeColor.accent, showsTitleWhenUnselected: true),
             RXMailPickerItem(id: "containers", title: String(localized: "Containers"), systemImage: "shippingbox.fill", tint: RXNativeColor.accent, showsTitleWhenUnselected: true),
+            RXMailPickerItem(id: "agents", title: String(localized: "Agents"), systemImage: "sparkles", tint: RXNativeColor.accent, showsTitleWhenUnselected: true),
         ]
         let selected: String = switch mode {
         case .overview: "overview"
         case .charts: "charts"
         case .processes: "processes"
         case .containers: "containers"
+        case .agents: "agents"
         }
         modePicker.configure(items: items, selectedID: selected, animated: animated)
     }
