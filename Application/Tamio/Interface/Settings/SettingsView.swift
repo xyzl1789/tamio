@@ -983,7 +983,14 @@ private final class AboutSettingsVC: NSViewController, SettingsMeasurableControl
     }
 
     @objc private func openWhatsNew() {
-        presentSheet(NSHostingController(rootView: MacWhatsNewSheet(showsCloseButton: true)))
+        guard let parentWindow = view.window else { return }
+        weak var weakSheet: NSWindow?
+        let sheet = NSWindow(contentViewController: NSHostingController(rootView: MacWhatsNewSheet(showsCloseButton: true) { [weak parentWindow] in
+            if let sheet = weakSheet { parentWindow?.endSheet(sheet) }
+        }))
+        weakSheet = sheet
+        sheet.styleMask = [.titled, .closable]
+        parentWindow.beginSheet(sheet)
     }
 
     @objc private func openReleaseNotes() { NSWorkspace.shared.open(UpdateCenter.releaseNotesURL) }
@@ -1574,7 +1581,11 @@ private final class MacAboutPanelVC: NSViewController {
 
     @objc private func openWhatsNew() {
         guard let win = view.window else { return }
-        let sheet = NSWindow(contentViewController: NSHostingController(rootView: MacWhatsNewSheet(showsCloseButton: true)))
+        weak var weakSheet: NSWindow?
+        let sheet = NSWindow(contentViewController: NSHostingController(rootView: MacWhatsNewSheet(showsCloseButton: true) { [weak win] in
+            if let sheet = weakSheet { win?.endSheet(sheet) }
+        }))
+        weakSheet = sheet
         sheet.styleMask = [.titled, .closable]
         win.beginSheet(sheet)
     }

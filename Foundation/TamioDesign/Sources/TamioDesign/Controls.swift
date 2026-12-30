@@ -49,6 +49,7 @@ private struct RXButtonBody: View {
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.rxButtonsTrackHover) private var tracksHover
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var height: CGFloat { size == .small ? RX.smallControlHeight : RX.controlHeight }
 
@@ -89,9 +90,31 @@ private struct RXButtonBody: View {
         }
     }
 
-    /// Capsules with fills only: Liquid Glass controls carry no outline.
+    /// Native Liquid Glass capsules on macOS 26+ (except `.plain`, which stays
+    /// lightweight), falling back to flat fills on macOS 14-25 or Reduce Transparency.
     @ViewBuilder var background: some View {
         let shape = Capsule()
+        #if os(macOS)
+            if #available(macOS 26.0, *), !reduceTransparency, kind != .plain {
+                switch kind {
+                case .bordered:
+                    Color.clear.glassEffect(.regular.interactive(), in: shape)
+                case .primary:
+                    Color.clear.glassEffect(.regular.tint(Color.rxAccentSolid).interactive(), in: shape)
+                case .danger:
+                    Color.clear.glassEffect(.regular.tint(Color.rxDanger).interactive(), in: shape)
+                case .plain:
+                    EmptyView()
+                }
+            } else {
+                fallbackBackground(shape: shape)
+            }
+        #else
+            fallbackBackground(shape: shape)
+        #endif
+    }
+
+    @ViewBuilder private func fallbackBackground(shape: Capsule) -> some View {
         switch kind {
         case .bordered:
             shape.fill(Color.primary.opacity(configuration.isPressed ? 0.16 : (hovered && isEnabled ? 0.11 : 0.07)))

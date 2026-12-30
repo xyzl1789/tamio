@@ -517,6 +517,17 @@ public enum RXNativeFont {
             stack.spacing = compact ? 5 : 7
             stack.translatesAutoresizingMaskIntoConstraints = false
 
+            let contentRoot: NSView
+            if #available(macOS 26.0, *), !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+                let container = NSGlassEffectContainerView()
+                container.spacing = compact ? 6 : 8
+                container.contentView = stack
+                container.translatesAutoresizingMaskIntoConstraints = false
+                contentRoot = container
+            } else {
+                contentRoot = stack
+            }
+
             if scrollEnabled {
                 scrollView.drawsBackground = false
                 scrollView.hasHorizontalScroller = false
@@ -525,7 +536,7 @@ public enum RXNativeFont {
                 scrollView.translatesAutoresizingMaskIntoConstraints = false
                 let host = NSView()
                 host.translatesAutoresizingMaskIntoConstraints = false
-                host.addSubview(stack)
+                host.addSubview(contentRoot)
                 scrollView.documentView = host
                 addSubview(scrollView)
                 NSLayoutConstraint.activate([
@@ -538,17 +549,18 @@ public enum RXNativeFont {
                     host.bottomAnchor.constraint(equalTo: scrollView.contentView.bottomAnchor),
                     host.widthAnchor.constraint(greaterThanOrEqualTo: scrollView.contentView.widthAnchor),
                     host.heightAnchor.constraint(equalToConstant: compact ? 30 : 36),
-                    stack.leadingAnchor.constraint(equalTo: host.leadingAnchor),
-                    stack.trailingAnchor.constraint(lessThanOrEqualTo: host.trailingAnchor),
-                    stack.centerYAnchor.constraint(equalTo: host.centerYAnchor),
+                    contentRoot.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+                    contentRoot.trailingAnchor.constraint(lessThanOrEqualTo: host.trailingAnchor),
+                    contentRoot.centerYAnchor.constraint(equalTo: host.centerYAnchor),
+                    contentRoot.heightAnchor.constraint(equalToConstant: compact ? 30 : 36),
                 ])
             } else {
-                addSubview(stack)
+                addSubview(contentRoot)
                 NSLayoutConstraint.activate([
-                    stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-                    stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-                    stack.topAnchor.constraint(equalTo: topAnchor),
-                    stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+                    contentRoot.leadingAnchor.constraint(equalTo: leadingAnchor),
+                    contentRoot.trailingAnchor.constraint(equalTo: trailingAnchor),
+                    contentRoot.topAnchor.constraint(equalTo: topAnchor),
+                    contentRoot.bottomAnchor.constraint(equalTo: bottomAnchor),
                 ])
             }
         }
@@ -621,16 +633,24 @@ public enum RXNativeFont {
         private var selected = false
         private var hovered = false
         private var trackingArea: NSTrackingArea?
+        private var glassView: NSView?
+        private let usesNativeGlass: Bool
 
         init(item: RXMailPickerItem, compact: Bool, onTap: @escaping (String) -> Void) {
             self.item = item
             self.compact = compact
             self.onTap = onTap
+            if #available(macOS 26.0, *), !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+                usesNativeGlass = true
+            } else {
+                usesNativeGlass = false
+            }
             super.init(frame: .zero)
             wantsLayer = true
-            layer?.cornerRadius = compact ? 9.5 : 11.5
+            let radius: CGFloat = compact ? 14 : 17
+            layer?.cornerRadius = radius
             layer?.cornerCurve = .continuous
-            layer?.borderWidth = 0.5
+            layer?.borderWidth = usesNativeGlass ? 0 : 0.5
             translatesAutoresizingMaskIntoConstraints = false
 
             let h: CGFloat = compact ? 28 : 34
@@ -663,7 +683,6 @@ public enum RXNativeFont {
             row.spacing = compact ? 4 : 5
             row.setViews([iconView, titleLabel, badgeBg], in: .leading)
             row.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(row)
 
             clickBtn.title = ""
             clickBtn.isBordered = false
@@ -672,7 +691,31 @@ public enum RXNativeFont {
             clickBtn.action = #selector(pressed)
             clickBtn.toolTip = item.title
             clickBtn.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(clickBtn)
+
+            let contentTarget: NSView
+            if #available(macOS 26.0, *), usesNativeGlass {
+                let container = NSView()
+                container.wantsLayer = true
+                let gv = NSGlassEffectView()
+                gv.style = .regular
+                gv.cornerRadius = radius
+                gv.contentView = container
+                gv.translatesAutoresizingMaskIntoConstraints = false
+                addSubview(gv)
+                NSLayoutConstraint.activate([
+                    gv.leadingAnchor.constraint(equalTo: leadingAnchor),
+                    gv.trailingAnchor.constraint(equalTo: trailingAnchor),
+                    gv.topAnchor.constraint(equalTo: topAnchor),
+                    gv.bottomAnchor.constraint(equalTo: bottomAnchor),
+                ])
+                glassView = gv
+                contentTarget = container
+            } else {
+                contentTarget = self
+            }
+
+            contentTarget.addSubview(row)
+            contentTarget.addSubview(clickBtn)
 
             let wc = widthAnchor.constraint(equalToConstant: preferredWidth)
             wc.priority = NSLayoutConstraint.Priority(999)
@@ -680,12 +723,12 @@ public enum RXNativeFont {
             widthConstraint = wc
 
             NSLayoutConstraint.activate([
-                row.centerXAnchor.constraint(equalTo: centerXAnchor),
-                row.centerYAnchor.constraint(equalTo: centerYAnchor),
-                clickBtn.leadingAnchor.constraint(equalTo: leadingAnchor),
-                clickBtn.trailingAnchor.constraint(equalTo: trailingAnchor),
-                clickBtn.topAnchor.constraint(equalTo: topAnchor),
-                clickBtn.bottomAnchor.constraint(equalTo: bottomAnchor),
+                row.centerXAnchor.constraint(equalTo: contentTarget.centerXAnchor),
+                row.centerYAnchor.constraint(equalTo: contentTarget.centerYAnchor),
+                clickBtn.leadingAnchor.constraint(equalTo: contentTarget.leadingAnchor),
+                clickBtn.trailingAnchor.constraint(equalTo: contentTarget.trailingAnchor),
+                clickBtn.topAnchor.constraint(equalTo: contentTarget.topAnchor),
+                clickBtn.bottomAnchor.constraint(equalTo: contentTarget.bottomAnchor),
             ])
             updateAppearance()
         }
@@ -752,6 +795,27 @@ public enum RXNativeFont {
             effectiveAppearance.performAsCurrentDrawingAppearance {
                 let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
                 let accent = item.tint ?? RXNativeColor.accentSolid
+                if #available(macOS 26.0, *), let gv = glassView as? NSGlassEffectView, usesNativeGlass {
+                    layer?.backgroundColor = nil
+                    layer?.borderColor = nil
+                    layer?.borderWidth = 0
+                    if selected {
+                        gv.tintColor = accent
+                        iconView.contentTintColor = .white
+                        titleLabel.textColor = .white
+                        badgeBg.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.24).cgColor
+                        badgeLabel.textColor = .white
+                    } else {
+                        gv.tintColor = hovered
+                            ? (isDark ? NSColor.white.withAlphaComponent(0.14) : NSColor.black.withAlphaComponent(0.06))
+                            : nil
+                        iconView.contentTintColor = item.tint ?? (hovered ? RXNativeColor.ink : RXNativeColor.inkSecondary)
+                        titleLabel.textColor = hovered ? RXNativeColor.ink : RXNativeColor.inkSecondary
+                        badgeBg.layer?.backgroundColor = RXNativeColor.ink.withAlphaComponent(0.08).cgColor
+                        badgeLabel.textColor = RXNativeColor.inkSecondary
+                    }
+                    return
+                }
                 if selected {
                     layer?.backgroundColor = accent.cgColor
                     layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
@@ -772,6 +836,11 @@ public enum RXNativeFont {
     }
 
     // MARK: - Unified macOS Capsule Button (Pure AppKit)
+
+    @available(macOS 26.0, *)
+    private final class RXPassThroughGlassView: NSGlassEffectView {
+        override func hitTest(_: NSPoint) -> NSView? { nil }
+    }
 
     public enum RXNativeButtonStyle: Sendable {
         case primary
@@ -822,6 +891,19 @@ public enum RXNativeFont {
         private var isHovered = false
         private var isPressed = false
         private var trackingArea: NSTrackingArea?
+        private var glassView: NSView?
+        private let glassContent = NSView()
+        private let glassStack = NSStackView()
+        private let glassIconView = NSImageView()
+        private let glassTitleLabel = NSTextField(labelWithString: "")
+
+        private var usesNativeGlass: Bool {
+            guard rxStyle != .ghost else { return false }
+            if #available(macOS 26.0, *), !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+                return glassView != nil
+            }
+            return false
+        }
 
         override public var title: String {
             didSet {
@@ -898,11 +980,56 @@ public enum RXNativeFont {
                 imagePosition = title.isEmpty ? .imageOnly : .imageLeading
                 imageHugsTitle = true
             }
+            installGlassOverlayIfAvailable()
             isUpdatingTitle = true
             self.title = title
             isUpdatingTitle = false
             syncStyledTitle()
             updateVisualState(animated: false)
+        }
+
+        private func installGlassOverlayIfAvailable() {
+            guard #available(macOS 26.0, *), !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency else { return }
+            glassIconView.imageScaling = .scaleProportionallyDown
+            glassIconView.setContentHuggingPriority(.required, for: .horizontal)
+            glassIconView.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+            glassTitleLabel.lineBreakMode = .byClipping
+            glassTitleLabel.alignment = .center
+            glassTitleLabel.setContentHuggingPriority(.required, for: .horizontal)
+            glassTitleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+            glassStack.orientation = .horizontal
+            glassStack.alignment = .centerY
+            glassStack.spacing = 4
+            glassStack.setViews([glassIconView, glassTitleLabel], in: .leading)
+            glassStack.translatesAutoresizingMaskIntoConstraints = false
+
+            glassContent.wantsLayer = true
+            glassContent.addSubview(glassStack)
+            NSLayoutConstraint.activate([
+                glassStack.centerXAnchor.constraint(equalTo: glassContent.centerXAnchor),
+                glassStack.centerYAnchor.constraint(equalTo: glassContent.centerYAnchor),
+            ])
+
+            let gv = RXPassThroughGlassView()
+            gv.style = .regular
+            gv.contentView = glassContent
+            gv.translatesAutoresizingMaskIntoConstraints = false
+            gv.isHidden = (rxStyle == .ghost)
+            addSubview(gv)
+            NSLayoutConstraint.activate([
+                gv.leadingAnchor.constraint(equalTo: leadingAnchor),
+                gv.trailingAnchor.constraint(equalTo: trailingAnchor),
+                gv.topAnchor.constraint(equalTo: topAnchor),
+                gv.bottomAnchor.constraint(equalTo: bottomAnchor),
+            ])
+            glassView = gv
+        }
+
+        override open func draw(_ dirtyRect: NSRect) {
+            if usesNativeGlass { return }
+            super.draw(dirtyRect)
         }
 
         @available(*, unavailable)
@@ -966,6 +1093,9 @@ public enum RXNativeFont {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             layer?.cornerRadius = r
+            if #available(macOS 26.0, *), let gv = glassView as? NSGlassEffectView {
+                gv.cornerRadius = r
+            }
             CATransaction.commit()
         }
 
@@ -1048,6 +1178,14 @@ public enum RXNativeFont {
                     ]
                 )
             }
+            // Mirror title and icon into the glass view's contentView so z-order stays crisp on macOS 26+.
+            glassTitleLabel.stringValue = title
+            glassTitleLabel.font = targetFont
+            glassTitleLabel.textColor = fg
+            glassTitleLabel.isHidden = title.isEmpty
+            glassIconView.image = image
+            glassIconView.contentTintColor = fg
+            glassIconView.isHidden = (image == nil)
             needsDisplay = true
         }
 
@@ -1056,6 +1194,52 @@ public enum RXNativeFont {
                 let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
                 let fg = foregroundColor(isDark: isDark)
                 contentTintColor = fg
+                glassTitleLabel.textColor = fg
+                glassIconView.contentTintColor = fg
+
+                if #available(macOS 26.0, *), let gv = glassView as? NSGlassEffectView, usesNativeGlass {
+                    gv.isHidden = false
+                    layer?.backgroundColor = nil
+                    layer?.borderColor = nil
+                    layer?.borderWidth = 0
+                    layer?.shadowOpacity = 0
+
+                    let tint: NSColor? = switch rxStyle {
+                    case .primary: {
+                        let accent = customTint ?? RXNativeColor.accentSolid
+                        if !isEnabled { return accent.withAlphaComponent(0.42) }
+                        if isPressed { return accent.blended(withFraction: 0.16, of: .black) ?? accent }
+                        if isHovered { return accent.blended(withFraction: 0.12, of: .white) ?? accent }
+                        return accent
+                    }()
+                    case .secondary: {
+                        if let customTint {
+                            let a: CGFloat = !isEnabled ? 0.08 : (isPressed ? 0.24 : (isHovered ? 0.18 : 0.12))
+                            return customTint.withAlphaComponent(a)
+                        }
+                        if !isEnabled { return nil }
+                        if isPressed { return isDark ? NSColor.white.withAlphaComponent(0.18) : NSColor.black.withAlphaComponent(0.08) }
+                        if isHovered { return isDark ? NSColor.white.withAlphaComponent(0.10) : NSColor.black.withAlphaComponent(0.04) }
+                        return nil
+                    }()
+                    case .tonal: {
+                        let base = customTint ?? RXNativeColor.accent
+                        let a: CGFloat = !isEnabled ? 0.08 : (isPressed ? 0.34 : (isHovered ? 0.26 : (isDark ? 0.26 : 0.16)))
+                        return base.withAlphaComponent(a)
+                    }()
+                    case .destructive: {
+                        let base = customTint ?? RXNativeColor.danger
+                        let a: CGFloat = !isEnabled ? 0.08 : (isPressed ? 0.36 : (isHovered ? 0.28 : (isDark ? 0.28 : 0.18)))
+                        return base.withAlphaComponent(a)
+                    }()
+                    case .ghost:
+                        nil
+                    }
+                    gv.tintColor = tint
+                    gv.alphaValue = isEnabled ? 1.0 : 0.65
+                    return
+                }
+                glassView?.isHidden = true
 
                 let bg: NSColor
                 let border: NSColor
