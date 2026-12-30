@@ -62,6 +62,7 @@
 @property (nonatomic, readwrite, assign) unsigned keepAliveAttampt;
 @property (nonatomic, readwrite, nullable, strong) NSDate *keepAliveLastAttampt;
 @property (nonatomic, readwrite, nullable, strong) NSDate *keepAliveLastSuccessAttampt;
+@property (nonatomic, readwrite, nullable, weak) NSRemoteChannel *activeShellChannel;
 
 @end
 
@@ -2040,6 +2041,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
     if (requestTerminalSize) { [channelObject setTerminalSizeChain:requestTerminalSize]; }
     if (requestWriteData) { [channelObject setRequestDataChain:requestWriteData]; }
     if (responseDataBlock) { [channelObject setReceivedDataChain:responseDataBlock]; }
+    if (self.rawOutputInterceptor) { [channelObject setRawOutputInterceptor:self.rawOutputInterceptor]; }
     if (continuationBlock) { [channelObject setContinuationChain:continuationBlock]; }
     
     do {
@@ -2096,14 +2098,24 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
     // window-change, so the session would time out before it starts.
     [channelObject unsafeChannelTerminalSizeUpdate];
     
-    if (completionSemaphore) {
-        [channelObject onTermination:^{
+    __weak typeof(self) weakSelf = self;
+    [channelObject onTermination:^{
+        weakSelf.activeShellChannel = nil;
+        if (completionSemaphore) {
             DISPATCH_SEMAPHORE_CHECK_SIGNLE(completionSemaphore);
-        }];
-    }
+        }
+    }];
+    self.activeShellChannel = channelObject;
     
     [self.operableObjects addObject:channelObject];
     if (withOnCreate) { withOnCreate(); }
+}
+
+- (void)enqueueRawWriteData:(NSData * _Nonnull)data {
+    NSRemoteChannel *channel = self.activeShellChannel;
+    if (!channel || data.length == 0) { return; }
+    [channel enqueueRawWriteData:data];
+    [self.associatedLoop explicitRequestHandle];
 }
 
 #pragma forward

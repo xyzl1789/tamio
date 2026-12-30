@@ -271,6 +271,41 @@ final class FileTransferPageNSView: NSView {
 }
 
 @MainActor
+private enum FilePanePathHistory {
+    private static let keyPrefix = "sb.moe.tamio.files.pathHistory."
+    private static let maxItems = 25
+
+    static func scopeKey(for browser: FileBrowser) -> String {
+        if let machine = browser.machine {
+            return "machine:\(machine.id.uuidString)"
+        }
+        return "local"
+    }
+
+    static func list(for browser: FileBrowser) -> [String] {
+        let key = keyPrefix + scopeKey(for: browser)
+        return UserDefaults.standard.stringArray(forKey: key) ?? []
+    }
+
+    static func record(_ path: String, for browser: FileBrowser) {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let key = keyPrefix + scopeKey(for: browser)
+        var items = UserDefaults.standard.stringArray(forKey: key) ?? []
+        items.removeAll { $0 == trimmed }
+        items.insert(trimmed, at: 0)
+        if items.count > maxItems {
+            items = Array(items.prefix(maxItems))
+        }
+        UserDefaults.standard.set(items, forKey: key)
+    }
+
+    static func clear(for browser: FileBrowser) {
+        UserDefaults.standard.removeObject(forKey: keyPrefix + scopeKey(for: browser))
+    }
+}
+
+@MainActor
 private final class FilePaneNSView: NSView, NSSearchFieldDelegate {
     let model: PaneModel
     private let peer: PaneModel
@@ -284,6 +319,9 @@ private final class FilePaneNSView: NSView, NSSearchFieldDelegate {
     private var renderScheduled = false
     private var problem: String?
     private var lastCrumbsKey = ""
+    private var lastRecordedPathKey = ""
+    private var awaitingPathSubmission: (browserID: UUID, path: String)?
+    private var pathCompletionToken = 0
 
     private let headerRow = NSStackView()
     private let sourceBtn = NSButton()
@@ -297,6 +335,12 @@ private final class FilePaneNSView: NSView, NSSearchFieldDelegate {
     private let forwardBtn = NSButton()
     private let crumbsScroll = NSScrollView()
     private let crumbsStack = NSStackView()
+    private let pathRow = NSStackView()
+    private let pathBox = NSView()
+    private let pathIcon = NSImageView()
+    private let pathField = NSTextField()
+    private let pathHistoryBtn = NSButton()
+    private let pathGoBtn = NSButton()
     private let navHairline = NSView()
 
     private let emptyBox = NSView()
@@ -349,6 +393,8 @@ private final class FilePaneNSView: NSView, NSSearchFieldDelegate {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             navHairline.layer?.backgroundColor = RXNativeColor.hairline.cgColor
             problemBox.layer?.backgroundColor = RXNativeColor.surface.cgColor
+            pathBox.layer?.backgroundColor = RXNativeColor.surfaceSunken.cgColor
+            pathBox.layer?.borderColor = RXNativeColor.hairline.cgColor
         }
     }
 
@@ -466,7 +512,62 @@ private final class FilePaneNSView: NSView, NSSearchFieldDelegate {
         navRow.edgeInsets = NSEdgeInsets(top: 0, left: RX.Space.s2, bottom: 0, right: RX.Space.s2)
         navRow.setViews([backBtn, forwardBtn, crumbsScroll], in: .leading)
         navRow.translatesAutoresizingMaskIntoConstraints = false
-        navRow.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        navRow.heightAnchor.constraint(equalToConstant: 32).isActive = true
+
+        // Editable FileZilla-style directory address bar (independent per pane)
+        pathBox.wantsLayer = true
+        pathBox.layer?.cornerRadius = 7
+        pathBox.layer?.cornerCurve = .continuous
+        pathBox.layer?.borderWidth = 0.75
+        pathBox.layer?.borderColor = RXNativeColor.hairline.cgColor
+        pathBox.layer?.backgroundColor = RXNativeColor.surfaceSunken.cgColor
+        pathBox.translatesAutoresizingMaskIntoConstraints = false
+
+        pathIcon.symbolConfiguration = .init(pointSize: 11, weight: .medium)
+        pathIcon.contentTintColor = RXNativeColor.inkSecondary
+        pathIcon.translatesAutoresizingMaskIntoConstraints = false
+        pathIcon.setContentHuggingPriority(.required, for: .horizontal)
+
+        pathField.isBordered = false
+        pathField.isBezeled = false
+        pathField.drawsBackground = false
+        pathField.focusRingType = .none
+        pathField.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        pathField.textColor = RXNativeColor.ink
+        pathField.placeholderString = String(localized: "Enter directory path…")
+        pathField.cell?.usesSingleLineMode = true
+        pathField.cell?.isScrollable = true
+        pathField.delegate = self
+        pathField.target = self
+        pathField.action = #selector(pathFieldSubmitted)
+        pathField.toolTip = String(localized: "Type or paste a path, press Return to jump, or Tab to complete")
+        pathField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        configureNavBtn(pathHistoryBtn, symbol: "clock.arrow.circlepath", tip: String(localized: "Recent directories"), action: #selector(pathHistoryTapped(_:)))
+        configureNavBtn(pathGoBtn, symbol: "arrow.right.circle", tip: String(localized: "Go to path"), action: #selector(pathFieldSubmitted))
+
+        let pathInner = NSStackView(views: [pathIcon, pathField, pathHistoryBtn, pathGoBtn])
+        pathInner.orientation = .horizontal
+        pathInner.alignment = .centerY
+        pathInner.spacing = 4
+        pathInner.translatesAutoresizingMaskIntoConstraints = false
+        pathBox.addSubview(pathInner)
+        NSLayoutConstraint.activate([
+            pathBox.heightAnchor.constraint(equalToConstant: 26),
+            pathIcon.widthAnchor.constraint(equalToConstant: 14),
+            pathIcon.heightAnchor.constraint(equalToConstant: 14),
+            pathInner.leadingAnchor.constraint(equalTo: pathBox.leadingAnchor, constant: 8),
+            pathInner.trailingAnchor.constraint(equalTo: pathBox.trailingAnchor, constant: -4),
+            pathInner.topAnchor.constraint(equalTo: pathBox.topAnchor),
+            pathInner.bottomAnchor.constraint(equalTo: pathBox.bottomAnchor),
+        ])
+
+        pathRow.orientation = .horizontal
+        pathRow.alignment = .centerY
+        pathRow.edgeInsets = NSEdgeInsets(top: 0, left: RX.Space.s2, bottom: 5, right: RX.Space.s2)
+        pathRow.setViews([pathBox], in: .leading)
+        pathRow.translatesAutoresizingMaskIntoConstraints = false
+        pathRow.heightAnchor.constraint(equalToConstant: 31).isActive = true
 
         navHairline.wantsLayer = true
         navHairline.layer?.backgroundColor = RXNativeColor.hairline.cgColor
@@ -528,7 +629,7 @@ private final class FilePaneNSView: NSView, NSSearchFieldDelegate {
         let listView = tableVC.view
         listView.translatesAutoresizingMaskIntoConstraints = false
 
-        let bodyStack = NSStackView(views: [headerRow, navRow, navHairline, listView])
+        let bodyStack = NSStackView(views: [headerRow, navRow, pathRow, navHairline, listView])
         bodyStack.orientation = .vertical
         bodyStack.alignment = .leading
         bodyStack.spacing = 0
@@ -544,6 +645,8 @@ private final class FilePaneNSView: NSView, NSSearchFieldDelegate {
             bodyStack.bottomAnchor.constraint(equalTo: bottomAnchor),
             headerRow.widthAnchor.constraint(equalTo: bodyStack.widthAnchor),
             navRow.widthAnchor.constraint(equalTo: bodyStack.widthAnchor),
+            pathRow.widthAnchor.constraint(equalTo: bodyStack.widthAnchor),
+            pathBox.widthAnchor.constraint(equalTo: pathRow.widthAnchor, constant: -(RX.Space.s2 * 2)),
             navHairline.widthAnchor.constraint(equalTo: bodyStack.widthAnchor),
             listView.widthAnchor.constraint(equalTo: bodyStack.widthAnchor),
 
@@ -633,6 +736,7 @@ private final class FilePaneNSView: NSView, NSSearchFieldDelegate {
 
         let hasBrowser = (browser != nil)
         navRow.isHidden = !hasBrowser
+        pathRow.isHidden = !hasBrowser
         searchField.isHidden = !hasBrowser
         actionsBtn.isHidden = !hasBrowser
         tableVC.view.isHidden = !hasBrowser
@@ -681,6 +785,32 @@ private final class FilePaneNSView: NSView, NSSearchFieldDelegate {
 
         backBtn.isEnabled = !browser.back.isEmpty
         forwardBtn.isEnabled = !browser.forward.isEmpty
+        pathIcon.image = NSImage(systemSymbolName: isLocal ? "laptopcomputer" : "folder", accessibilityDescription: nil)
+        if !isEditingPathField(), pathField.stringValue != browser.path {
+            pathField.stringValue = browser.path
+            setPathErrorHighlight(false)
+        }
+        if !browser.isLoading, browser.error == nil {
+            let recordKey = "\(browser.id.uuidString)|\(browser.path)"
+            if recordKey != lastRecordedPathKey {
+                lastRecordedPathKey = recordKey
+                FilePanePathHistory.record(browser.path, for: browser)
+            }
+            if let pending = awaitingPathSubmission, pending.browserID == browser.id, pending.path == browser.path {
+                awaitingPathSubmission = nil
+                problem = nil
+                problemBox.isHidden = true
+                setPathErrorHighlight(false)
+            }
+        } else if !browser.isLoading, let err = browser.error,
+                  let pending = awaitingPathSubmission, pending.browserID == browser.id, pending.path == browser.path
+        {
+            awaitingPathSubmission = nil
+            problem = err
+            problemBox.isHidden = false
+            problemLabel.stringValue = err
+            setPathErrorHighlight(true)
+        }
         rebuildCrumbsIfNeeded(browser: browser)
 
         let shown = model.entries(for: browser, showsHidden: showsHidden)
@@ -739,9 +869,160 @@ private final class FilePaneNSView: NSView, NSSearchFieldDelegate {
 
     // MARK: Actions
 
+    private func isEditingPathField() -> Bool {
+        guard let editor = window?.firstResponder as? NSText else { return false }
+        return editor === pathField.currentEditor()
+    }
+
+    private func setPathErrorHighlight(_ hasError: Bool) {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            pathBox.layer?.borderColor = (hasError ? NSColor.systemRed.withAlphaComponent(0.75) : RXNativeColor.hairline).cgColor
+            pathBox.layer?.borderWidth = hasError ? 1.1 : 0.75
+        }
+    }
+
     func controlTextDidChange(_ obj: Notification) {
-        guard let sf = obj.object as? NSSearchField, sf === searchField else { return }
-        model.filter = sf.stringValue
+        if let sf = obj.object as? NSSearchField, sf === searchField {
+            model.filter = sf.stringValue
+        } else if let tf = obj.object as? NSTextField, tf === pathField {
+            setPathErrorHighlight(false)
+        }
+    }
+
+    func control(_ control: NSControl, textView _: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        guard control === pathField else { return false }
+        if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+            if let browser = model.browser {
+                pathField.stringValue = browser.path
+            }
+            setPathErrorHighlight(false)
+            focusTable()
+            return true
+        }
+        if commandSelector == #selector(NSResponder.insertTab(_:)) {
+            completePathInput()
+            return true
+        }
+        return false
+    }
+
+    @objc private func pathFieldSubmitted() {
+        guard let browser = model.browser else { return }
+        let raw = pathField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else {
+            pathField.stringValue = browser.path
+            return
+        }
+        let target: String
+        if isLocal {
+            let expanded = (raw as NSString).expandingTildeInPath
+            target = expanded.hasPrefix("/") ? (expanded as NSString).standardizingPath : ((browser.path as NSString).appendingPathComponent(expanded) as NSString).standardizingPath
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: target, isDirectory: &isDir) else {
+                problem = String(localized: "Directory does not exist: \(target)")
+                setPathErrorHighlight(true)
+                scheduleRender()
+                return
+            }
+            guard isDir.boolValue else {
+                problem = String(localized: "Not a directory: \(target)")
+                setPathErrorHighlight(true)
+                scheduleRender()
+                return
+            }
+            guard FileManager.default.isReadableFile(atPath: target) else {
+                problem = String(localized: "Permission denied: \(target)")
+                setPathErrorHighlight(true)
+                scheduleRender()
+                return
+            }
+        } else {
+            if raw.hasPrefix("/") {
+                target = (raw as NSString).standardizingPath
+            } else {
+                target = ((browser.path as NSString).appendingPathComponent(raw) as NSString).standardizingPath
+            }
+        }
+        problem = nil
+        setPathErrorHighlight(false)
+        awaitingPathSubmission = (browser.id, target)
+        pathField.stringValue = target
+        browser.open(target)
+        focusTable()
+    }
+
+    @objc private func pathHistoryTapped(_ sender: NSButton) {
+        guard let browser = model.browser else { return }
+        let menu = NSMenu()
+        let history = FilePanePathHistory.list(for: browser)
+        if history.isEmpty {
+            let empty = NSMenuItem(title: String(localized: "No recent directories"), action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+            menu.addItem(empty)
+        } else {
+            for itemPath in history {
+                let item = FilePaneMenuItem(title: itemPath) { [weak self] in
+                    guard let self, let current = self.model.browser else { return }
+                    self.pathField.stringValue = itemPath
+                    self.awaitingPathSubmission = (current.id, itemPath)
+                    current.open(itemPath)
+                }
+                item.image = NSImage(systemSymbolName: isLocal ? "folder" : "folder.badge.gearshape", accessibilityDescription: nil)
+                item.state = itemPath == browser.path ? .on : .off
+                menu.addItem(item)
+            }
+            menu.addItem(.separator())
+            menu.addItem(FilePaneMenuItem(title: String(localized: "Clear Recent Directories")) {
+                FilePanePathHistory.clear(for: browser)
+            })
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height), in: sender)
+    }
+
+    private func completePathInput() {
+        guard let browser = model.browser else { return }
+        let raw = pathField.stringValue
+        let expanded = isLocal ? (raw as NSString).expandingTildeInPath : raw
+        let working = expanded.hasPrefix("/") ? expanded : (browser.path as NSString).appendingPathComponent(expanded)
+
+        let parentDir: String
+        let prefix: String
+        if working.hasSuffix("/") {
+            parentDir = working == "/" ? "/" : String(working.dropLast())
+            prefix = ""
+        } else {
+            parentDir = (working as NSString).deletingLastPathComponent.isEmpty ? "/" : (working as NSString).deletingLastPathComponent
+            prefix = (working as NSString).lastPathComponent
+        }
+
+        pathCompletionToken += 1
+        let token = pathCompletionToken
+        Task { [weak self] in
+            guard let self, let entries = await browser.contents(of: parentDir) else { return }
+            guard token == self.pathCompletionToken, self.model.browser?.id == browser.id else { return }
+            let dirs = entries
+                .filter { $0.isDirectory && (prefix.isEmpty || $0.name.lowercased().hasPrefix(prefix.lowercased())) }
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            guard !dirs.isEmpty else { return }
+            if dirs.count == 1 {
+                let completed = dirs[0].path.hasSuffix("/") ? dirs[0].path : dirs[0].path + "/"
+                self.pathField.stringValue = completed
+                self.pathField.currentEditor()?.selectedRange = NSRange(location: (completed as NSString).length, length: 0)
+                return
+            }
+            let menu = NSMenu()
+            for dir in dirs.prefix(20) {
+                let completed = dir.path.hasSuffix("/") ? dir.path : dir.path + "/"
+                let item = FilePaneMenuItem(title: dir.name + "/") { [weak self] in
+                    guard let self else { return }
+                    self.pathField.stringValue = completed
+                    self.pathField.currentEditor()?.selectedRange = NSRange(location: (completed as NSString).length, length: 0)
+                }
+                item.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+                menu.addItem(item)
+            }
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: 0), in: self.pathBox)
+        }
     }
 
     @objc private func selectHostTapped() {
@@ -837,7 +1118,9 @@ private final class FilePaneNSView: NSView, NSSearchFieldDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(FilePaneMenuItem(title: String(localized: "Go to Folder…")) { [weak self] in
-            self?.ask(String(localized: "Go to folder"), value: browser.path) { browser.open($0) }
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.pathField)
+            self.pathField.selectText(nil)
         })
         if let machine = browser.machine, let folder = TerminalDirectories.shared.latest[machine.id]?.path {
             let item = FilePaneMenuItem(title: String(localized: "Go to Terminal's Folder")) { browser.open(folder) }

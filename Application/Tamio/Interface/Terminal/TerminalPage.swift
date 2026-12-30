@@ -33,6 +33,7 @@ struct TerminalPage: View {
     @State private var aiPanelShown = false
     @State private var aiPanelExpanded = false
     @State private var pageWidth: CGFloat = 1100
+    @State private var themeObserver: NSObjectProtocol?
 
     private var isAIPoppedOutHere: Bool {
         floatingAI.isPoppedOut(for: context.id)
@@ -74,6 +75,16 @@ struct TerminalPage: View {
                     ZStack(alignment: .topTrailing) {
                         surface
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        if let transfer = context.zmodemTransfer {
+                            ZmodemTransferBanner(
+                                transfer: transfer,
+                                onCancel: { context.cancelZmodem() },
+                                onDismiss: { context.dismissZmodemBanner() }
+                            )
+                            .padding(12)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                            .zIndex(3)
+                        }
                         if findState.isPresented {
                             MacTerminalFindBar(state: findState, terminal: context.termInterface)
                                 .padding(12)
@@ -277,6 +288,10 @@ struct TerminalPage: View {
             if !active { context.termInterface.dismissCommandSuggestions() }
         }
         .onDisappear {
+            if let themeObserver {
+                NotificationCenter.default.removeObserver(themeObserver)
+                self.themeObserver = nil
+            }
             context.termInterface.setActive(false)
             context.termInterface.dismissCommandSuggestions()
         }
@@ -344,37 +359,148 @@ struct TerminalPage: View {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(path, forType: .string)
         }
+        menuActions.allowsSyntaxHighlight = { [weak context] in
+            guard let context else { return false }
+            return context.remoteType != .local
+        }
+        menuActions.isSyntaxHighlighting = { [weak context] in
+            context?.syntaxHighlightEnabled ?? false
+        }
+        menuActions.onToggleSyntaxHighlight = { [weak context] in
+            guard let context else { return }
+            context.syntaxHighlightEnabled.toggle()
+        }
         context.termInterface.configureContextMenu(menuActions)
 
         if context.remoteType != .local {
+            // Keep a lock-protected snapshot of the active Ghostty theme so the
+            // SSH worker thread never touches @MainActor state.
+            let themeBox = TerminalThemeHintBox()
+            let refreshTheme: @MainActor () -> Void = {
+                let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                let hint = TerminalThemeHint(
+                    themeName: TamioTerminalAppearance.activeThemeName(dark: dark),
+                    isDark: TamioTerminalAppearance.isDark(dark: dark)
+                )
+                themeBox.set(hint)
+            }
+            refreshTheme()
+            context.syntaxThemeProvider = { themeBox.get() }
+            if let themeObserver {
+                NotificationCenter.default.removeObserver(themeObserver)
+            }
+            themeObserver = NotificationCenter.default.addObserver(forName: TamioTerminalAppearance.didChangeNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { refreshTheme() }
+            }
+
+            context.onRequestZmodemUpload = { [weak context] completion in
+                guard let context, !context.closed else {
+                    completion([])
+                    return
+                }
+                let panel = NSOpenPanel()
+                panel.message = String(localized: "Select files to upload via Zmodem (rz)")
+                panel.prompt = String(localized: "Upload")
+                panel.canChooseFiles = true
+                panel.canChooseDirectories = false
+                panel.allowsMultipleSelection = true
+                panel.begin { response in
+                    completion(response == .OK ? panel.urls : [])
+                }
+            }
+            context.onRequestZmodemDownload = { [weak context] suggestedName, _, completion in
+                guard let context, !context.closed else {
+                    completion(nil)
+                    return
+                }
+                let panel = NSSavePanel()
+                panel.message = String(localized: "Save file received via Zmodem (sz)")
+                panel.prompt = String(localized: "Save")
+                panel.nameFieldStringValue = suggestedName
+                panel.begin { response in
+                    completion(response == .OK ? panel.url : nil)
+                }
+            }
+
+            let completionSeq = CompletionSequenceBox()
+            let acceptSuggestion: @MainActor (TerminalCommandSuggestion, String) -> Void = { [weak context] picked, typed in
+                guard let context, !context.closed else { return }
+                if picked.isPrefix, picked.command.lowercased().hasPrefix(typed.lowercased()) {
+                    let suffix = String(picked.command.dropFirst(typed.count))
+                    context.insertBuffer(suffix)
+                } else {
+                    context.insertBuffer("\u{15}" + picked.command)
+                }
+                context.replaceTrackedCommandLine(picked.command)
+            }
+
             context.onCommandInputChanged = { [weak context] query in
                 guard let context else { return }
                 guard CommandHistoryStore.isEnabled, !context.closed, !query.isEmpty else {
+                    completionSeq.next()
                     context.termInterface.dismissCommandSuggestions()
                     return
                 }
-                let matches = CommandHistoryStore.shared.suggestions(for: query, in: context.historyScopeKey)
+                let seq = completionSeq.next()
+                let historyMatches = CommandHistoryStore.shared.suggestions(for: query, in: context.historyScopeKey)
                     .map {
                         TerminalCommandSuggestion(
                             command: $0.command,
                             count: $0.count,
                             isPrefix: $0.isPrefix,
-                            matchedIndices: $0.matchedIndices
+                            matchedIndices: $0.matchedIndices,
+                            kind: .history
                         )
                     }
-                context.termInterface.updateCommandSuggestions(query: query, items: matches) { [weak context] picked, typed in
-                    guard let context, !context.closed else { return }
-                    if picked.isPrefix, picked.command.lowercased().hasPrefix(typed.lowercased()) {
-                        let suffix = String(picked.command.dropFirst(typed.count))
-                        context.insertBuffer(suffix)
-                    } else {
-                        context.insertBuffer("\u{15}" + picked.command)
+                if !historyMatches.isEmpty {
+                    context.termInterface.updateCommandSuggestions(query: query, items: historyMatches, onAccept: acceptSuggestion)
+                } else {
+                    context.termInterface.dismissCommandSuggestions()
+                }
+
+                // Dynamic remote filesystem path completion for SSH machine sessions (#11).
+                guard context.remoteType == .machine,
+                      let pathQuery = RemotePathQuery.parse(commandLine: query, workingDirectory: context.workingDirectory)
+                else { return }
+                let machine = context.machine
+                Task { @MainActor [weak context] in
+                    try? await Task.sleep(nanoseconds: 120_000_000)
+                    guard let context, !context.closed, completionSeq.current == seq else { return }
+                    let entries = await RemotePathCompleter.shared.entries(for: machine, directory: pathQuery.parentDirectory)
+                    guard completionSeq.current == seq, !context.closed else { return }
+                    let pathItems = RemotePathCompletionBuilder.buildSuggestions(for: pathQuery, entries: entries, limit: 6)
+                        .map { item -> TerminalCommandSuggestion in
+                            let mappedKind: TerminalCommandSuggestion.Kind = switch item.kind {
+                            case .history: .history
+                            case .directory: .directory
+                            case .file: .file
+                            }
+                            return TerminalCommandSuggestion(
+                                command: item.command,
+                                count: item.count,
+                                isPrefix: item.isPrefix,
+                                matchedIndices: item.matchedIndices,
+                                kind: mappedKind
+                            )
+                        }
+                    guard !pathItems.isEmpty else { return }
+                    // Merge history + remote path candidates while avoiding duplicates.
+                    var seen = Set<String>()
+                    var merged: [TerminalCommandSuggestion] = []
+                    for item in historyMatches + pathItems {
+                        if seen.insert(item.command).inserted {
+                            merged.append(item)
+                        }
+                        if merged.count >= 8 { break }
                     }
-                    context.replaceTrackedCommandLine(picked.command)
+                    context.termInterface.updateCommandSuggestions(query: query, items: merged, onAccept: acceptSuggestion)
                 }
             }
         } else {
             context.onCommandInputChanged = nil
+            context.onRequestZmodemUpload = nil
+            context.onRequestZmodemDownload = nil
+            context.syntaxThemeProvider = nil
         }
     }
 
@@ -611,6 +737,105 @@ private final class TerminalLiveAIBannerNSView: NSView {
     }
 
     @objc private func onInspectTapped() { onInspect?() }
+}
+
+private final class TerminalThemeHintBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = TerminalThemeHint(themeName: nil, isDark: true)
+
+    func get() -> TerminalThemeHint {
+        lock.withLock { value }
+    }
+
+    func set(_ next: TerminalThemeHint) {
+        lock.withLock { value = next }
+    }
+}
+
+@MainActor
+private final class CompletionSequenceBox {
+    private(set) var current: UInt64 = 0
+
+    @discardableResult
+    func next() -> UInt64 {
+        current &+= 1
+        return current
+    }
+}
+
+private struct ZmodemTransferBanner: View {
+    let transfer: ZmodemTransferState
+    let onCancel: () -> Void
+    let onDismiss: () -> Void
+
+    private var title: String {
+        switch transfer.status {
+        case .waitingForUser:
+            transfer.direction == .upload
+                ? String(localized: "Zmodem Upload (rz)")
+                : String(localized: "Zmodem Download (sz)")
+        case .transferring:
+            transfer.direction == .upload
+                ? String(localized: "Uploading \(transfer.filename)")
+                : String(localized: "Downloading \(transfer.filename)")
+        case .completed:
+            transfer.direction == .upload
+                ? String(localized: "Uploaded \(transfer.filename)")
+                : String(localized: "Downloaded \(transfer.filename)")
+        case .cancelled:
+            String(localized: "Zmodem transfer cancelled")
+        case .failed:
+            transfer.errorMessage ?? String(localized: "Zmodem transfer failed")
+        }
+    }
+
+    private var isFinished: Bool {
+        switch transfer.status {
+        case .completed, .cancelled, .failed: true
+        case .waitingForUser, .transferring: false
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: RX.Space.s2) {
+            Image(systemName: transfer.direction == .upload ? "arrow.up.circle.fill" : "arrow.down.circle.fill")
+                .foregroundStyle(transfer.status == .failed ? Color.red : (transfer.status == .completed ? Color.green : Color.rxAccent))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.rxBody.weight(.medium))
+                    .foregroundStyle(.rxInk)
+                if transfer.status == .transferring {
+                    if let progress = transfer.progress {
+                        ProgressView(value: progress)
+                            .frame(width: 180)
+                    } else {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                    Text(ByteCountFormatter.string(fromByteCount: transfer.bytesTransferred, countStyle: .file))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.rxInkSecondary)
+                }
+            }
+            if isFinished {
+                Button(String(localized: "Done"), action: onDismiss)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            } else {
+                Button(String(localized: "Cancel"), action: onCancel)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: RX.Radius.md, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: RX.Radius.md, style: .continuous)
+                .strokeBorder(Color.rxHairline, lineWidth: 0.75)
+        )
+        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+    }
 }
 
 /// Live session recording status plus CPU, memory and traffic while monitored (Pure AppKit).

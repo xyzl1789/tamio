@@ -238,6 +238,18 @@ import SwiftUI
             }
             menu.addItem(logItem)
 
+            if contextMenuActions.allowsSyntaxHighlight() {
+                let syntaxItem = NSMenuItem(
+                    title: ConfigLayout.tr("terminal.menu.syntax_highlight", default: "Syntax Highlighting"),
+                    action: #selector(toggleSyntaxHighlightAction(_:)),
+                    keyEquivalent: ""
+                )
+                syntaxItem.target = self
+                syntaxItem.state = contextMenuActions.isSyntaxHighlighting() ? .on : .off
+                syntaxItem.image = NSImage(systemSymbolName: "paintpalette", accessibilityDescription: nil)
+                menu.addItem(syntaxItem)
+            }
+
             menu.addItem(.separator())
 
             _ = addItem(ConfigLayout.tr("terminal.menu.reconnect", default: "Reconnect"), action: #selector(reconnectAction(_:)), enabled: contextMenuActions.canReconnect(), symbol: "arrow.clockwise")
@@ -430,6 +442,10 @@ import SwiftUI
 
         @objc private func copyLogPathAction(_: Any?) {
             contextMenuActions.onCopyLogPath()
+        }
+
+        @objc private func toggleSyntaxHighlightAction(_: Any?) {
+            contextMenuActions.onToggleSyntaxHighlight()
         }
     }
 

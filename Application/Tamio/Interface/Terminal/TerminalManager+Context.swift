@@ -41,6 +41,12 @@ final class TerminalSurfaceBridge: TerminalSessionSurface {
     func setupCloseChain(_ callback: @escaping () -> Void) {
         termInterface.setupCloseChain(callback: callback)
     }
+
+    func readViewportText() -> String? {
+        guard Thread.isMainThread else { return nil }
+        let view = termInterface
+        return MainActor.assumeIsolated { view.readViewportText() }
+    }
 }
 
 extension TerminalManager {

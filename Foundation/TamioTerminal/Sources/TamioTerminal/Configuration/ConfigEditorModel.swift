@@ -239,6 +239,17 @@ public enum TamioTerminalAppearance {
         Color(configHex: backgroundHex(dark: dark))
     }
 
+    /// Name of the active Ghostty theme (e.g. "Dracula"), when configured.
+    public static func activeThemeName(dark: Bool) -> String? {
+        let document = ConfigEditorModel.shared.document
+        let raw = document.text("theme")
+        if let sides = ConfigDocument.themeSides(raw) {
+            return dark ? sides.dark : sides.light
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
     /// True when the active terminal canvas is visually dark (WCAG luminance < 0.5).
     public static func isDark(dark: Bool) -> Bool {
         let color = ConfigHexCodec.platformColor(backgroundHex(dark: dark))

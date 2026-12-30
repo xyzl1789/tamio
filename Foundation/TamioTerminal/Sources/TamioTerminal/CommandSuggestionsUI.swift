@@ -52,16 +52,30 @@ public enum TerminalTextEncoding: String, CaseIterable, Sendable {
 /// Lightweight command suggestion item passed into `TamioTerminal` without
 /// coupling `TamioTerminal` to `TamioModule`.
 public struct TerminalCommandSuggestion: Equatable, Sendable {
+    public enum Kind: String, Sendable, Equatable {
+        case history
+        case directory
+        case file
+    }
+
     public let command: String
     public let count: Int
     public let isPrefix: Bool
     public let matchedIndices: [Int]
+    public let kind: Kind
 
-    public init(command: String, count: Int, isPrefix: Bool, matchedIndices: [Int]) {
+    public init(
+        command: String,
+        count: Int,
+        isPrefix: Bool,
+        matchedIndices: [Int],
+        kind: Kind = .history
+    ) {
         self.command = command
         self.count = count
         self.isPrefix = isPrefix
         self.matchedIndices = matchedIndices
+        self.kind = kind
     }
 }
 
@@ -85,6 +99,9 @@ public struct TerminalCommandSuggestion: Equatable, Sendable {
         public var onToggleSessionLog: () -> Void = {}
         public var onRevealLogFolder: () -> Void = {}
         public var onCopyLogPath: () -> Void = {}
+        public var allowsSyntaxHighlight: () -> Bool = { false }
+        public var isSyntaxHighlighting: () -> Bool = { false }
+        public var onToggleSyntaxHighlight: () -> Void = {}
 
         public init() {}
     }
@@ -494,14 +511,22 @@ public struct TerminalCommandSuggestion: Equatable, Sendable {
             currentItem = item
             currentPalette = palette
             currentSelected = selected
-            marker.stringValue = selected ? "›" : " "
-            marker.textColor = selected ? palette.markerSelected : palette.marker
+            marker.stringValue = selected ? "›" : (item.kind == .directory ? "/" : " ")
+            marker.textColor = item.kind == .directory ? NSColor.systemCyan : (selected ? palette.markerSelected : palette.marker)
             let attr = Self.highlighted(item, selected: selected, palette: palette)
             cmdLabel.attributedStringValue = attr
-            if item.count > 1 {
-                let text = "×\(item.count)"
+            let badgeText: String? = switch item.kind {
+            case .directory: "DIR"
+            case .file: "FILE"
+            case .history: item.count > 1 ? "×\(item.count)" : nil
+            }
+            if let text = badgeText {
                 countLabel.stringValue = text
-                countLabel.textColor = selected ? palette.countSelected : palette.count
+                countLabel.textColor = switch item.kind {
+                case .directory: NSColor.systemCyan.withAlphaComponent(selected ? 1.0 : 0.85)
+                case .file: selected ? palette.countSelected : palette.count
+                case .history: selected ? palette.countSelected : palette.count
+                }
                 countLabel.isHidden = false
                 cachedCountWidth = ceil((text as NSString).size(withAttributes: [.font: Self.countFont]).width) + 2
             } else {
@@ -519,11 +544,13 @@ public struct TerminalCommandSuggestion: Equatable, Sendable {
             currentItem = item
             currentPalette = palette
             currentSelected = selected
-            marker.stringValue = selected ? "›" : " "
-            marker.textColor = selected ? palette.markerSelected : palette.marker
+            marker.stringValue = selected ? "›" : (item.kind == .directory ? "/" : " ")
+            marker.textColor = item.kind == .directory ? NSColor.systemCyan : (selected ? palette.markerSelected : palette.marker)
             cmdLabel.attributedStringValue = Self.highlighted(item, selected: selected, palette: palette)
             if !countLabel.isHidden {
-                countLabel.textColor = selected ? palette.countSelected : palette.count
+                countLabel.textColor = item.kind == .directory
+                    ? NSColor.systemCyan.withAlphaComponent(selected ? 1.0 : 0.85)
+                    : (selected ? palette.countSelected : palette.count)
             }
             updateBackground()
         }

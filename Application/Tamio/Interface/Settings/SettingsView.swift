@@ -260,6 +260,7 @@ private final class SessionSettingsVC: NSViewController, SettingsMeasurableContr
     private let store = TamioStore.shared
     private let templateField = NSTextField()
     private let previewLabel = NSTextField(wrappingLabelWithString: "")
+    private let customKeywordsField = NSTextField()
 
     override func loadView() {
         let root = NSView()
@@ -279,6 +280,12 @@ private final class SessionSettingsVC: NSViewController, SettingsMeasurableContr
 
         previewLabel.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         previewLabel.textColor = RXNativeColor.inkSecondary
+
+        customKeywordsField.delegate = self
+        customKeywordsField.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        customKeywordsField.placeholderString = "FATAL:#ff5555, TODO:#f1fa8c"
+        customKeywordsField.translatesAutoresizingMaskIntoConstraints = false
+        customKeywordsField.widthAnchor.constraint(equalToConstant: 240).isActive = true
         refreshFromModel()
     }
 
@@ -298,6 +305,19 @@ private final class SessionSettingsVC: NSViewController, SettingsMeasurableContr
             title: String(localized: "Command suggestions"),
             description: String(localized: "Suggest previously run commands per server as you type, with inline preview and Tab completion."),
             control: RXNativeSettingsStack.makeSwitch(isOn: CommandHistoryStore.isEnabled, target: self, action: #selector(toggleCommandSuggestions(_:)))
+        ))
+        stack.appendDividedRow(RXNativeSettingsStack.makeRow(
+            title: String(localized: "Terminal syntax highlighting"),
+            description: String(localized: "Theme-aware ANSI coloring for logs, IPs, paths, and exceptions outside full-screen TUI apps. Toggleable per session from the right-click menu."),
+            control: RXNativeSettingsStack.makeSwitch(isOn: TerminalSyntaxHighlightSettings.isEnabled, target: self, action: #selector(toggleSyntaxHighlight(_:)))
+        ))
+        customKeywordsField.stringValue = TerminalSyntaxHighlightSettings.customRules
+            .map { "\($0.keyword):\($0.hexColor)" }
+            .joined(separator: ", ")
+        stack.appendDividedRow(RXNativeSettingsStack.makeRow(
+            title: String(localized: "Custom highlight keywords"),
+            description: String(localized: "Comma-separated keyword:#RRGGBB pairs merged into the active theme palette."),
+            control: customKeywordsField
         ))
         stack.appendDividedRow(RXNativeSettingsStack.makeRow(
             title: String(localized: "Auto-record session logs"),
@@ -349,9 +369,19 @@ private final class SessionSettingsVC: NSViewController, SettingsMeasurableContr
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        guard (obj.object as? NSTextField) === templateField else { return }
-        SessionLogSettings.filenameTemplate = templateField.stringValue
-        updatePreview()
+        if (obj.object as? NSTextField) === templateField {
+            SessionLogSettings.filenameTemplate = templateField.stringValue
+            updatePreview()
+        } else if (obj.object as? NSTextField) === customKeywordsField {
+            let parsed = customKeywordsField.stringValue
+                .split(separator: ",")
+                .compactMap { part -> TerminalSyntaxCustomRule? in
+                    let pair = part.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+                    guard pair.count == 2, !pair[0].isEmpty, pair[1].hasPrefix("#"), pair[1].count == 7 else { return nil }
+                    return TerminalSyntaxCustomRule(keyword: pair[0], hexColor: pair[1])
+                }
+            TerminalSyntaxHighlightSettings.customRules = parsed
+        }
     }
 
     func measuredHeight(forWidth width: CGFloat) -> CGFloat {
@@ -368,6 +398,10 @@ private final class SessionSettingsVC: NSViewController, SettingsMeasurableContr
 
     @objc private func toggleCommandSuggestions(_ sender: NSSwitch) {
         CommandHistoryStore.isEnabled = sender.state == .on
+    }
+
+    @objc private func toggleSyntaxHighlight(_ sender: NSSwitch) {
+        TerminalSyntaxHighlightSettings.isEnabled = sender.state == .on
     }
 
     @objc private func toggleAutoLog(_ sender: NSSwitch) {

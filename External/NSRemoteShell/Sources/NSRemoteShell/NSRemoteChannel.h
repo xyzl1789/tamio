@@ -16,6 +16,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 typedef NSString* _Nonnull (^NSRemoteChannelRequestDataBlock)(void);
 typedef void (^NSRemoteChannelReceiveDataBlock)(NSString *);
+typedef BOOL (^NSRemoteChannelRawOutputBlock)(NSData *);
 typedef BOOL (^NSRemoteChannelContinuationBlock)(void);
 typedef CGSize (^NSRemoteChannelTerminalSizeBlock)(void);
 
@@ -36,6 +37,8 @@ typedef CGSize (^NSRemoteChannelTerminalSizeBlock)(void);
 
 - (void)setRequestDataChain:(NSRemoteChannelRequestDataBlock _Nonnull)requestData;
 - (void)setReceivedDataChain:(NSRemoteChannelReceiveDataBlock _Nonnull)receiveData;
+- (void)setRawOutputInterceptor:(nullable NSRemoteChannelRawOutputBlock)interceptor;
+- (void)enqueueRawWriteData:(NSData * _Nonnull)data;
 - (void)setContinuationChain:(NSRemoteChannelContinuationBlock _Nonnull)continuation;
 - (void)setTerminalSizeChain:(NSRemoteChannelTerminalSizeBlock _Nonnull)terminalSize;
 

@@ -14,6 +14,16 @@ import SwiftUI
 
 /// The terminal renderer a session drives, implemented in the apps over
 /// TamioTerminalView so TamioModule never links the renderer.
+public struct TerminalThemeHint: Sendable, Equatable {
+    public let themeName: String?
+    public let isDark: Bool
+
+    public init(themeName: String?, isDark: Bool) {
+        self.themeName = themeName
+        self.isDark = isDark
+    }
+}
+
 public protocol TerminalSessionSurface: AnyObject {
     func write(_ string: String)
     func setupBellChain(_ callback: @escaping () -> Void)
@@ -23,10 +33,13 @@ public protocol TerminalSessionSurface: AnyObject {
     /// A local shell's end. Surfaces that only show SSH sessions need not
     /// implement it.
     func setupCloseChain(_ callback: @escaping () -> Void)
+    /// Optional visible viewport reader used to recover Tab/arrow-completed commands (#11).
+    func readViewportText() -> String?
 }
 
 public extension TerminalSessionSurface {
     func setupCloseChain(_: @escaping () -> Void) {}
+    func readViewportText() -> String? { nil }
 }
 
 public struct TerminalPasswordPrompt: Identifiable, Sendable {
@@ -104,15 +117,42 @@ open class TerminalContext: ObservableObject, Identifiable, Equatable {
     @Published public private(set) var lastSessionLogURL: URL?
     /// Optional callback notified as the user types a shell command line (used by history suggestions).
     public var onCommandInputChanged: ((String) -> Void)?
+    /// Active Zmodem transfer state while `rz` / `sz` is running (#15).
+    @Published public private(set) var zmodemTransfer: ZmodemTransferState?
+    /// Per-session toggle for ANSI output syntax highlighting (#13 Option A).
+    @Published public var syntaxHighlightEnabled: Bool = TerminalSyntaxHighlightSettings.isEnabled {
+        didSet {
+            if !syntaxHighlightEnabled {
+                syntaxHighlighter.reset()
+            }
+        }
+    }
+    /// Optional provider returning the active terminal theme name & darkness for syntax highlighting.
+    public var syntaxThemeProvider: (() -> TerminalThemeHint)?
+    /// Host picker hooks for Zmodem `rz` (upload) and `sz` (download).
+    public var onRequestZmodemUpload: ((@escaping ([URL]) -> Void) -> Void)?
+    public var onRequestZmodemDownload: ((_ suggestedName: String, _ size: Int64?, _ completion: @escaping (URL?) -> Void) -> Void)?
     private var manualPasswordOverride: String?
     private let commandTracker = CommandInputTracker()
     private let sessionLogger = TerminalSessionLogger()
+    private let syntaxHighlighter = TerminalSyntaxHighlighter()
+    private let zmodem = ZmodemEngine()
     private let metadataLock = NSLock()
     private var directoryReader = WorkingDirectoryReader()
     private var promptStateReader = PromptStateReader()
     private var isAtIdlePrompt = false
     private var hasTypedSincePrompt = false
     private let directoryHookToken = UUID()
+
+    public func cancelZmodem() {
+        zmodem.cancel()
+    }
+
+    public func dismissZmodemBanner() {
+        if let status = zmodemTransfer?.status, status == .completed || status == .cancelled || status == .failed {
+            zmodemTransfer = nil
+        }
+    }
 
     public var historyScopeKey: String {
         switch remoteType {
@@ -364,7 +404,10 @@ open class TerminalContext: ObservableObject, Identifiable, Equatable {
         _dataBuffer += str
         bufferAccessLock.unlock()
         if remoteType != .local {
-            let tracked = commandTracker.observeInput(str)
+            let tracked = commandTracker.observeInput(str) { [weak self] in
+                guard Thread.isMainThread else { return nil }
+                return self?.surface.readViewportText()
+            }
             if let completed = tracked.completed, CommandHistoryStore.isEnabled {
                 CommandHistoryStore.shared.record(completed, for: historyScopeKey)
             }
@@ -491,6 +534,41 @@ open class TerminalContext: ObservableObject, Identifiable, Equatable {
         setupShellData()
         shell.textEncoding = textEncoding.rawValue
         commandTracker.reset()
+        syntaxHighlighter.reset()
+        zmodem.reset()
+        zmodem.sendRawData = { [weak self] data in
+            self?.existingShell?.enqueueRawWrite(data)
+        }
+        zmodem.onRequestUploadFiles = { [weak self] completion in
+            onMainThread { [weak self] in
+                guard let self, let handler = self.onRequestZmodemUpload else {
+                    completion([])
+                    return
+                }
+                handler(completion)
+            }
+        }
+        zmodem.onRequestDownloadURL = { [weak self] name, size, completion in
+            onMainThread { [weak self] in
+                guard let self, let handler = self.onRequestZmodemDownload else {
+                    completion(nil)
+                    return
+                }
+                handler(name, size, completion)
+            }
+        }
+        zmodem.onStateChange = { [weak self] next in
+            onMainThread { [weak self] in
+                self?.zmodemTransfer = next
+            }
+        }
+        if remoteType != .local {
+            shell.rawOutputInterceptor = { [weak self] raw in
+                self?.zmodem.handleIncomingData(raw) ?? false
+            }
+        } else {
+            shell.rawOutputInterceptor = nil
+        }
 
         debugPrint("\(self) \(#function) \(machine.id)")
         putInformation(String(localized: "[*] Creating Connection"))
@@ -649,7 +727,15 @@ open class TerminalContext: ObservableObject, Identifiable, Equatable {
             // this callback sequentially per channel), hopping to main only
             // when OSC 7 / OSC 133 shell metadata actually changes.
             guard let self else { return }
-            surface.write(output)
+            let rendered: String
+            if syntaxHighlightEnabled, !zmodem.isActive {
+                let hint = syntaxThemeProvider?() ?? TerminalThemeHint(themeName: nil, isDark: true)
+                let palette = TerminalSyntaxPalette.resolve(themeName: hint.themeName, isDark: hint.isDark)
+                rendered = syntaxHighlighter.process(output, palette: palette, customRules: TerminalSyntaxHighlightSettings.customRules)
+            } else {
+                rendered = output
+            }
+            surface.write(rendered)
             sessionLogger.append(output)
             processOutputMetadata(output)
         } withContinuationHandler: { [weak self] in
@@ -712,6 +798,7 @@ open class TerminalContext: ObservableObject, Identifiable, Equatable {
 
     public func processShutdown(exitFromShell: Bool = false) {
         stopSessionLog()
+        zmodem.reset()
         if remoteType == .machine {
             let token = directoryHookToken
             let machineID = machine.id

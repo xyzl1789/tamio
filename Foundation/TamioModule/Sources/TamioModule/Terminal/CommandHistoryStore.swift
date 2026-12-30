@@ -21,18 +21,33 @@ public struct CommandHistoryEntry: Codable, Equatable, Sendable {
 }
 
 public struct CommandSuggestionMatch: Equatable, Sendable {
+    public enum Kind: String, Sendable, Equatable {
+        case history
+        case directory
+        case file
+    }
+
     public let command: String
     public let count: Int
     public let lastUsed: Date
     public let isPrefix: Bool
     public let matchedIndices: [Int]
+    public let kind: Kind
 
-    public init(command: String, count: Int, lastUsed: Date, isPrefix: Bool, matchedIndices: [Int]) {
+    public init(
+        command: String,
+        count: Int,
+        lastUsed: Date = .distantPast,
+        isPrefix: Bool,
+        matchedIndices: [Int],
+        kind: Kind = .history
+    ) {
         self.command = command
         self.count = count
         self.lastUsed = lastUsed
         self.isPrefix = isPrefix
         self.matchedIndices = matchedIndices
+        self.kind = kind
     }
 }
 
@@ -360,6 +375,38 @@ public final class CommandInputTracker: @unchecked Sendable {
         lock.withLock { lineInvalidated || awaitingSecret ? "" : currentLine }
     }
 
+    public var isLineInvalidated: Bool {
+        lock.withLock { lineInvalidated }
+    }
+
+    public var isAwaitingSecret: Bool {
+        lock.withLock { awaitingSecret }
+    }
+
+    /// Extracts the shell command right after the last prompt marker on the
+    /// final non-empty visible viewport line (used to recover commands finished
+    /// with shell Tab completion or Up/Down history recall).
+    public static func extractCommandFromViewport(_ viewport: String) -> String? {
+        guard !viewport.isEmpty else { return nil }
+        let lines = viewport.components(separatedBy: .newlines)
+        guard let lastNonEmpty = lines.reversed()
+            .map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+            .first(where: { !$0.isEmpty })
+        else { return nil }
+        let lower = lastNonEmpty.lowercased()
+        if lower.contains("password:") || lower.contains("passphrase") || lower.contains("密码:") || lower.contains("密码：") {
+            return nil
+        }
+        let markers = ["❯ ", "# ", "$ ", "% ", "> "]
+        for marker in markers {
+            if let range = lastNonEmpty.range(of: marker, options: .backwards) {
+                let cmd = lastNonEmpty[range.upperBound...].trimmingCharacters(in: .whitespaces)
+                if cmd.count >= 2 { return cmd }
+            }
+        }
+        return nil
+    }
+
     public func observeOutput(_ output: String) {
         guard !output.isEmpty else { return }
         // Only inspect the trailing chunk so large stdout bursts never trigger
@@ -404,10 +451,12 @@ public final class CommandInputTracker: @unchecked Sendable {
 
     /// Processes user input sent to the shell and returns a completed command
     /// whenever Enter finishes a valid, non-sensitive command line.
-    public func observeInput(_ text: String) -> (currentLine: String, completed: String?) {
+    /// When the line was invalidated by Tab/arrow recall, `viewportProvider`
+    /// recovers the final command directly from the active prompt row.
+    public func observeInput(_ text: String, viewportProvider: (() -> String?)? = nil) -> (currentLine: String, completed: String?) {
         lock.lock()
-        defer { lock.unlock() }
         var completed: String?
+        var recoverFromViewport = false
 
         for ch in text {
             if inEscapeSequence {
@@ -423,8 +472,12 @@ public final class CommandInputTracker: @unchecked Sendable {
                 lineInvalidated = true
                 currentLine = ""
             case "\r", "\n", "\r\n":
-                if !lineInvalidated, !awaitingSecret, !currentLine.isEmpty {
-                    completed = currentLine
+                if !awaitingSecret {
+                    if !lineInvalidated, !currentLine.isEmpty {
+                        completed = currentLine
+                    } else if lineInvalidated {
+                        recoverFromViewport = true
+                    }
                 }
                 currentLine = ""
                 lineInvalidated = false
@@ -440,7 +493,7 @@ public final class CommandInputTracker: @unchecked Sendable {
                 while currentLine.last?.isWhitespace == true { currentLine.removeLast() }
                 while let last = currentLine.last, !last.isWhitespace { currentLine.removeLast() }
             case "\t":
-                // Shell completion diverges from the local buffer.
+                // Shell completion diverges from the local buffer; recover on Enter.
                 lineInvalidated = true
             default:
                 if let scalar = ch.unicodeScalars.first, scalar.value < 0x20 {
@@ -454,6 +507,11 @@ public final class CommandInputTracker: @unchecked Sendable {
         }
 
         let visible = (lineInvalidated || awaitingSecret) ? "" : currentLine
+        lock.unlock()
+
+        if completed == nil, recoverFromViewport, let viewport = viewportProvider?() {
+            completed = Self.extractCommandFromViewport(viewport)
+        }
         return (visible, completed)
     }
 

@@ -10,6 +10,7 @@
 @interface NSRemoteChannel () {
     char *_readBuffer;
     char *_errorBuffer;
+    NSMutableData *_rawWriteQueue;
 }
 
 @property (nonatomic, nullable, readwrite, assign) LIBSSH2_SESSION *representedSession;
@@ -17,6 +18,7 @@
 
 @property (nonatomic, nullable, strong) NSRemoteChannelRequestDataBlock requestDataBlock;
 @property (nonatomic, nullable, strong) NSRemoteChannelReceiveDataBlock receiveDataBlock;
+@property (nonatomic, nullable, copy) NSRemoteChannelRawOutputBlock rawOutputInterceptor;
 @property (nonatomic, nullable, strong) NSRemoteChannelContinuationBlock continuationDecisionBlock;
 @property (nonatomic, nullable, strong) NSRemoteChannelTerminalSizeBlock requestTerminalSizeBlock;
 
@@ -27,6 +29,7 @@
 
 @property (nonatomic, readwrite) BOOL channelCompleted;
 @property (nonatomic, readwrite) BOOL hasPendingReadData;
+@property (nonatomic, readwrite) BOOL hasPendingRawWriteData;
 @property (nonatomic, readwrite) BOOL transportFailed;
 @property (nonatomic, readwrite, assign) int exitStatus;
 
@@ -51,6 +54,7 @@
         _textEncoding = NSUTF8StringEncoding;
         _readBuffer = NULL;
         _errorBuffer = NULL;
+        _rawWriteQueue = [[NSMutableData alloc] init];
     }
     return self;
 }
@@ -74,6 +78,18 @@
 
 - (void)setReceivedDataChain:(NSRemoteChannelReceiveDataBlock _Nonnull)receiveData {
     self.receiveDataBlock = receiveData;
+}
+
+- (void)setRawOutputInterceptor:(nullable NSRemoteChannelRawOutputBlock)interceptor {
+    _rawOutputInterceptor = [interceptor copy];
+}
+
+- (void)enqueueRawWriteData:(NSData * _Nonnull)data {
+    if (data.length == 0) { return; }
+    @synchronized (_rawWriteQueue) {
+        [_rawWriteQueue appendData:data];
+        self.hasPendingRawWriteData = YES;
+    }
 }
 
 - (void)setContinuationChain:(NSRemoteChannelContinuationBlock _Nonnull)continuation {
@@ -138,17 +154,24 @@
         if (rcout > 0) {
             gotData = YES;
             drained += (size_t)rcout;
-            NSStringEncoding encoding = (NSStringEncoding)self.textEncoding;
-            NSString *read = [[NSString alloc] initWithBytes:_readBuffer length:(NSUInteger)rcout encoding:encoding];
-            if (!read && encoding != NSUTF8StringEncoding) {
-                read = [[NSString alloc] initWithBytes:_readBuffer length:(NSUInteger)rcout encoding:NSUTF8StringEncoding];
+            BOOL consumed = NO;
+            if (self.rawOutputInterceptor) {
+                NSData *raw = [NSData dataWithBytes:_readBuffer length:(NSUInteger)rcout];
+                consumed = self.rawOutputInterceptor(raw);
             }
-            if (!read) {
-                // a chunk holding invalid or split multibyte bytes must not be dropped nor passed as nil
-                read = [[NSString alloc] initWithBytes:_readBuffer length:(NSUInteger)rcout encoding:NSISOLatin1StringEncoding];
-            }
-            if (read && self.receiveDataBlock) {
-                self.receiveDataBlock(read);
+            if (!consumed) {
+                NSStringEncoding encoding = (NSStringEncoding)self.textEncoding;
+                NSString *read = [[NSString alloc] initWithBytes:_readBuffer length:(NSUInteger)rcout encoding:encoding];
+                if (!read && encoding != NSUTF8StringEncoding) {
+                    read = [[NSString alloc] initWithBytes:_readBuffer length:(NSUInteger)rcout encoding:NSUTF8StringEncoding];
+                }
+                if (!read) {
+                    // a chunk holding invalid or split multibyte bytes must not be dropped nor passed as nil
+                    read = [[NSString alloc] initWithBytes:_readBuffer length:(NSUInteger)rcout encoding:NSISOLatin1StringEncoding];
+                }
+                if (read && self.receiveDataBlock) {
+                    self.receiveDataBlock(read);
+                }
             }
         }
         if (rcerr > 0) {
@@ -182,6 +205,41 @@
 }
 
 - (void)unsafeChannelWrite {
+    // Flush queued raw binary payloads (e.g. Zmodem frames) in bounded slices so
+    // the event loop keeps draining remote responses (ZRPOS/ZACK/CAN).
+    NSData *rawChunk = nil;
+    @synchronized (_rawWriteQueue) {
+        if (_rawWriteQueue.length > 0) {
+            NSUInteger sliceLen = MIN(_rawWriteQueue.length, (NSUInteger)(32 * 1024));
+            rawChunk = [_rawWriteQueue subdataWithRange:NSMakeRange(0, sliceLen)];
+            [_rawWriteQueue replaceBytesInRange:NSMakeRange(0, sliceLen) withBytes:NULL length:0];
+            self.hasPendingRawWriteData = (_rawWriteQueue.length > 0);
+        } else {
+            self.hasPendingRawWriteData = NO;
+        }
+    }
+    if (rawChunk.length > 0) {
+        const char *bytes = (const char *)rawChunk.bytes;
+        NSUInteger total = rawChunk.length;
+        NSUInteger offset = 0;
+        while (offset < total) {
+            if ([self unsafeChannelShouldTerminate]) { break; }
+            long rc = libssh2_channel_write(self.representedChannel, bytes + offset, total - offset);
+            if (rc == LIBSSH2_ERROR_EAGAIN) {
+                usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
+                continue;
+            }
+            if (rc < 0) {
+                NSRLog(@"error occurred during raw write, consider terminated channel");
+                self.transportFailed = YES;
+                return;
+            }
+            if (rc == 0) { break; }
+            offset += (NSUInteger)rc;
+        }
+        return;
+    }
+
     if (!self.requestDataBlock) {
         return;
     }
@@ -274,7 +332,7 @@
 }
 
 - (BOOL)hasPendingIO {
-    return self.hasPendingReadData;
+    return self.hasPendingReadData || self.hasPendingRawWriteData;
 }
 
 - (void)unsafeCallNonblockingOperations {

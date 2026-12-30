@@ -135,6 +135,11 @@ typedef NSArray<NSString *> * _Nullable (^NSRemoteShellHostKeyPreference)(NSStri
               withOutputDataBuffer:(void (^)(NSString * _Nonnull))withOutputDataBuffer
            withContinuationHandler:(BOOL (^)(void))withContinuationBlock;
 
+/// Optional lossless raw-byte hook invoked before text decoding on shell channels (e.g. Zmodem).
+@property (nonatomic, nullable, copy) BOOL (^rawOutputInterceptor)(NSData * _Nonnull data);
+/// Queues raw binary bytes for the active shell channel without UTF-8 re-encoding.
+- (void)enqueueRawWriteData:(NSData * _Nonnull)data;
+
 #pragma mark port map
 
 - (void)createPortForwardWithLocalPort:(NSNumber*)localPort
