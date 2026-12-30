@@ -13,6 +13,11 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+### Fixed
+- **Fixed macOS AI Assistant crashing while dragging or resizing the window.** Removed live Auto Layout constraint activation and `fittingSize` / frame mutation inside `sizeThatFits` across `MacLiveSSHOperationStripNSView`, `MacAssistantLiveSSHStripNSView`, and `TerminalLiveAIBannerNSView`, measuring wrapped command text purely with `NSString.boundingRect` instead.
+- **Fixed macOS SSH AI Copilot quick-action cards requiring multiple clicks.** Set `mouseDownCanMoveWindow = false`, `acceptsFirstMouse = true`, and full-bounds `hitTest` on `AIPanelQuickCardNSView`, added a pointing-hand cursor and press flash, and guarded against rapid double triggers while terminal context captures.
+- **Removed the top inner shadow/refraction band from iOS Home overview cards.** Switched `MobileDashboardCard` from `RXGlassSurfaceView` (iOS 26 `UIGlassEffect` + top rim/ambient layers) to clean native `secondarySystemGroupedBackground` cards with a `0.5pt` hairline border in Light and Dark mode.
+
 ## [1.0.5] - 2026-12-30
 
 ### Added

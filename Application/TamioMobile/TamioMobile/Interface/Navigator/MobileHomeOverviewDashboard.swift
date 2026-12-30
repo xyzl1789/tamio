@@ -1239,42 +1239,39 @@ final class MobileHomeOverviewDashboardUIView: UIView {
 }
 
 private final class MobileDashboardCard: UIControl {
-    private let glass = RXGlassSurfaceView(style: .regular, cornerRadius: 18)
-    private let ambientLayer = CAGradientLayer()
+    private let surface = UIView()
     private let interactiveContent: Bool
-    private var ambientTint: UIColor = RXNativeColor.accent
-    private var ambientActive = false
 
     init(interactiveContent: Bool = false) {
         self.interactiveContent = interactiveContent
         super.init(frame: .zero)
         backgroundColor = .clear
-        // Static KPI cards bounce as a whole; cards hosting pickers, globe,
-        // region pills, menus, or charts must pass touches through.
-        glass.isUserInteractionEnabled = interactiveContent
-        glass.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(glass)
+
+        // Clean Apple-native grouped card surface: avoids iOS 26 UIGlassEffect's
+        // top refraction shadow band and white rim sheen over light backgrounds.
+        surface.backgroundColor = .secondarySystemGroupedBackground
+        surface.layer.cornerRadius = 18
+        surface.layer.cornerCurve = .continuous
+        surface.layer.borderWidth = 0.5
+        surface.clipsToBounds = true
+        surface.isUserInteractionEnabled = interactiveContent
+        surface.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(surface)
         NSLayoutConstraint.activate([
-            glass.leadingAnchor.constraint(equalTo: leadingAnchor),
-            glass.trailingAnchor.constraint(equalTo: trailingAnchor),
-            glass.topAnchor.constraint(equalTo: topAnchor),
-            glass.bottomAnchor.constraint(equalTo: bottomAnchor),
+            surface.leadingAnchor.constraint(equalTo: leadingAnchor),
+            surface.trailingAnchor.constraint(equalTo: trailingAnchor),
+            surface.topAnchor.constraint(equalTo: topAnchor),
+            surface.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
 
-        ambientLayer.type = .radial
-        ambientLayer.startPoint = CGPoint(x: 0.15, y: 0.1)
-        ambientLayer.endPoint = CGPoint(x: 1.0, y: 1.0)
-        ambientLayer.opacity = 0
-        glass.contentView.layer.insertSublayer(ambientLayer, at: 0)
-
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: MobileDashboardCard, _) in
-            view.applyAmbientColors()
+            view.applySurfaceColors()
         }
+        applySurfaceColors()
+
         if !interactiveContent {
             addAction(UIAction { [weak self] _ in
                 guard let self else { return }
-                self.glass.playGlintSweep(duration: 0.55)
-                guard self.ambientActive else { return }
                 UIView.animate(withDuration: 0.11, delay: 0, options: [.allowUserInteraction, .curveEaseOut]) {
                     self.transform = CGAffineTransform(scaleX: 0.968, y: 0.968)
                 }
@@ -1291,57 +1288,16 @@ private final class MobileDashboardCard: UIControl {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        ambientLayer.frame = glass.contentView.bounds
-        CATransaction.commit()
+    private func applySurfaceColors() {
+        surface.backgroundColor = .secondarySystemGroupedBackground
+        surface.layer.borderColor = RXNativeColor.hairline.resolvedColor(with: traitCollection).cgColor
     }
 
-    private func applyAmbientColors() {
-        let isDark = traitCollection.userInterfaceStyle == .dark
-        // Neutral Apple HIG glass surface: keep tint clean on cards and express color in dots/bars/charts.
-        glass.setGlassTint(nil)
-        ambientLayer.colors = [
-            UIColor.white.withAlphaComponent(isDark ? 0.05 : 0.24).resolvedColor(with: traitCollection).cgColor,
-            UIColor.clear.cgColor,
-        ]
+    func setAmbientTint(_: UIColor, active _: Bool) {
+        applySurfaceColors()
     }
 
-    func setAmbientTint(_ tint: UIColor, active: Bool) {
-        ambientTint = tint
-        ambientActive = active
-        applyAmbientColors()
-        setAmbientActive(active)
-    }
-
-    func setAmbientActive(_ active: Bool) {
-        ambientLayer.removeAnimation(forKey: "breathe")
-        ambientLayer.removeAnimation(forKey: "drift")
-        guard active else {
-            ambientLayer.opacity = 0
-            return
-        }
-        ambientLayer.opacity = 1
-        let breathe = CABasicAnimation(keyPath: "opacity")
-        breathe.fromValue = 0.55
-        breathe.toValue = 1.0
-        breathe.duration = 2.8
-        breathe.autoreverses = true
-        breathe.repeatCount = .infinity
-        breathe.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        ambientLayer.add(breathe, forKey: "breathe")
-
-        let drift = CABasicAnimation(keyPath: "startPoint")
-        drift.fromValue = CGPoint(x: 0.05, y: 0.05)
-        drift.toValue = CGPoint(x: 0.45, y: 0.35)
-        drift.duration = 4.6
-        drift.autoreverses = true
-        drift.repeatCount = .infinity
-        drift.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        ambientLayer.add(drift, forKey: "drift")
-    }
+    func setAmbientActive(_: Bool) {}
 
     func embed(axis: NSLayoutConstraint.Axis, views: [UIView], spacing: CGFloat) {
         let stack = UIStackView(arrangedSubviews: views)
@@ -1349,12 +1305,12 @@ private final class MobileDashboardCard: UIControl {
         stack.spacing = spacing
         stack.isUserInteractionEnabled = interactiveContent
         stack.translatesAutoresizingMaskIntoConstraints = false
-        glass.contentView.addSubview(stack)
+        surface.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: glass.contentView.leadingAnchor, constant: 13),
-            stack.trailingAnchor.constraint(equalTo: glass.contentView.trailingAnchor, constant: -13),
-            stack.topAnchor.constraint(equalTo: glass.contentView.topAnchor, constant: 13),
-            stack.bottomAnchor.constraint(equalTo: glass.contentView.bottomAnchor, constant: -13),
+            stack.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 13),
+            stack.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -13),
+            stack.topAnchor.constraint(equalTo: surface.topAnchor, constant: 13),
+            stack.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -13),
         ])
     }
 }
