@@ -13,7 +13,15 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+## [1.0.6] - 2026-12-30
+
+### Added
+- **Added Clear All to the macOS terminal right-click menu.** Clears scrollback, visible viewport, active search highlights, and jumps to the bottom in one action, localized in English, Simplified Chinese, Traditional Chinese, Japanese, and Korean (#14).
+
 ### Fixed
+- **Fixed macOS crashing when opening Mouse & Clipboard settings (#17).** Replaced temporary width constraint activation and `fittingSize` inside `RemoteClipboardSettingsMacBridge.sizeThatFits` with pure `NSString.boundingRect` measurement, and guarded four sibling AppKit bridges (`ConfigErrorBarMacBridge`, `ConfigKeybindingListMacBridge`, `MonitorDashboard`, `MonitorCards`) against mutating active constraints while mounted in a window.
+- **Fixed Clear Screen doing nothing on SSH sessions and Reset sending escape bytes as remote input (#14).** Wired local Ghostty output for SSH sessions so Clear Scrollback sends `ED 3` locally without touching the remote shell, Clear Screen clears the visible viewport immediately before sending `^L` to redraw the prompt, and Reset sends `RIS` locally instead of writing `ESC c` to remote stdin.
+- **Fixed low-contrast command suggestions and inline ghost text under dark terminal themes (#12).** Keyed `CommandSuggestionPopupNSView` and inline ghost text off actual terminal canvas luminance (`TamioTerminalAppearance.isDark`) rather than macOS system appearance alone, introduced an explicit high-contrast sRGB palette with distinct selected and hover states, and refreshed colors live on theme changes.
 - **Fixed macOS AI Assistant crashing while dragging or resizing the window.** Removed live Auto Layout constraint activation and `fittingSize` / frame mutation inside `sizeThatFits` across `MacLiveSSHOperationStripNSView`, `MacAssistantLiveSSHStripNSView`, and `TerminalLiveAIBannerNSView`, measuring wrapped command text purely with `NSString.boundingRect` instead.
 - **Fixed macOS SSH AI Copilot quick-action cards requiring multiple clicks.** Set `mouseDownCanMoveWindow = false`, `acceptsFirstMouse = true`, and full-bounds `hitTest` on `AIPanelQuickCardNSView`, added a pointing-hand cursor and press flash, and guarded against rapid double triggers while terminal context captures.
 - **Removed the top inner shadow/refraction band from iOS Home overview cards.** Switched `MobileDashboardCard` from `RXGlassSurfaceView` (iOS 26 `UIGlassEffect` + top rim/ambient layers) to clean native `secondarySystemGroupedBackground` cards with a `0.5pt` hairline border in Light and Dark mode.

@@ -79,7 +79,7 @@ public struct WhatsNewRelease: Identifiable, Sendable {
 
 public enum WhatsNewCatalog {
     public static var currentAppVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.5"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.6"
     }
 
     public static func releaseNotesURL(for version: String = currentAppVersion) -> URL {
@@ -100,6 +100,36 @@ public enum WhatsNewCatalog {
 
     public static var releases: [WhatsNewRelease] {
         [
+            WhatsNewRelease(
+                version: "1.0.6",
+                releaseNotesURL: releaseNotesURL(for: "1.0.6"),
+                features: [
+                    WhatsNewFeature(
+                        id: "mac-crash-and-copilot-click-fixes",
+                        symbol: "checkmark.shield.fill",
+                        tint: .green,
+                        title: String(localized: "Stability & Click Responsiveness Fixes"),
+                        description: String(localized: "Fixed macOS crashes when resizing AI Assistant or opening Mouse & Clipboard settings (along with four sibling AppKit bridges), and made SSH AI Copilot quick-action cards respond on the first click."),
+                        platform: .all
+                    ),
+                    WhatsNewFeature(
+                        id: "terminal-clear-actions-and-dark-suggestions",
+                        symbol: "terminal.fill",
+                        tint: .indigo,
+                        title: String(localized: "Terminal Clear Actions & Dark Contrast"),
+                        description: String(localized: "Fixed Clear Screen and Reset on SSH sessions by handling escape sequences locally in Ghostty, added a Clear All action to the macOS right-click menu, and boosted command suggestion and ghost-text contrast for dark terminal themes even in Light Mode."),
+                        platform: .all
+                    ),
+                    WhatsNewFeature(
+                        id: "ios-home-overview-clean-cards",
+                        symbol: "rectangle.grid.2x2.fill",
+                        tint: .blue,
+                        title: String(localized: "Cleaner iOS Home Overview Cards"),
+                        description: String(localized: "Removed the top inner shadow and refraction band from iOS Home overview cards by switching to clean native secondarySystemGroupedBackground surfaces with a crisp hairline border in Light and Dark mode."),
+                        platform: .all
+                    ),
+                ]
+            ),
             WhatsNewRelease(
                 version: "1.0.5",
                 releaseNotesURL: releaseNotesURL(for: "1.0.5"),

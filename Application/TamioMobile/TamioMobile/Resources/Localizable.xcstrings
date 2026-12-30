@@ -95983,6 +95983,210 @@
           }
         }
       }
+    },
+    "Stability & Click Responsiveness Fixes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stability & Click Responsiveness Fixes"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安定性とクリック応答性の修正"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "안정성 및 클릭 반응성 수정"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "稳定性与点击响应修复"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "穩定性與點擊回應修復"
+          }
+        }
+      }
+    },
+    "Fixed macOS crashes when resizing AI Assistant or opening Mouse & Clipboard settings (along with four sibling AppKit bridges), and made SSH AI Copilot quick-action cards respond on the first click.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fixed macOS crashes when resizing AI Assistant or opening Mouse & Clipboard settings (along with four sibling AppKit bridges), and made SSH AI Copilot quick-action cards respond on the first click."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS で AI アシスタントのリサイズ時や「マウスとクリップボード」設定を開く際のクラッシュ（および同様の 4 つの AppKit ブリッジ）を修正し、SSH AI Copilot のクイックアクションカードが最初のクリックで反応するようにしました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS에서 AI 어시스턴트 크기 조정 시 또는 마우스 및 클립보드 설정을 열 때 발생하는 충돌(및 동일한 4개 AppKit 브리지)을 수정하고, SSH AI Copilot 빠른 작업 카드가 첫 클릭에 바로 반응하도록 개선했습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修复了 macOS 端调整 AI 助手窗口大小或打开「鼠标与剪贴板」设置时的崩溃问题（并同步加固了 4 处同源 AppKit 桥接），同时让 SSH AI Copilot 快捷操作卡片首次点击即可响应。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修復了 macOS 端調整 AI 助手視窗大小或打開「滑鼠與剪貼簿」設定時的當機問題（並同步加固了 4 處同源 AppKit 橋接），同時讓 SSH AI Copilot 快捷操作卡片首次點擊即可回應。"
+          }
+        }
+      }
+    },
+    "Terminal Clear Actions & Dark Contrast": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminal Clear Actions & Dark Contrast"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナルのクリア操作とダークテーマ視認性"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "터미널 지우기 동작 및 다크 테마 대비 개선"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "终端清屏操作与深色对比度优化"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終端機清屏操作與深色對比度最佳化"
+          }
+        }
+      }
+    },
+    "Fixed Clear Screen and Reset on SSH sessions by handling escape sequences locally in Ghostty, added a Clear All action to the macOS right-click menu, and boosted command suggestion and ghost-text contrast for dark terminal themes even in Light Mode.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fixed Clear Screen and Reset on SSH sessions by handling escape sequences locally in Ghostty, added a Clear All action to the macOS right-click menu, and boosted command suggestion and ghost-text contrast for dark terminal themes even in Light Mode."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH セッションでの「画面をクリア」と「リセット」を Ghostty 側でローカル処理するよう修正し、macOS の右クリックメニューに「すべてクリア」を追加しました。さらにライトモード中でもダークターミナルテーマに合わせてコマンド候補とゴーストテキストのコントラストを高めました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 세션에서 화면 지우기와 초기화를 Ghostty 로컬에서 처리하도록 수정하고 macOS 우클릭 메뉴에 모두 지우기를 추가했으며, 라이트 모드에서도 다크 터미널 테마에 맞춰 명령 제안과 고스트 텍스트 대비를 높였습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过将转义序列改为 Ghostty 本地处理，修复了 SSH 会话中「清屏」无效和「重置」的问题；在 macOS 右键菜单新增「全部清除」；并根据终端画布实际亮度提升深色主题下命令联想与行内提示文字的对比度（系统浅色模式下同样清晰）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "透過將跳脫序列改為 Ghostty 本機處理，修復了 SSH 工作階段中「清除畫面」無效與「重置」的問題；在 macOS 右鍵選單新增「全部清除」；並依據終端機畫布實際亮度提升深色主題下指令聯想與行內提示文字的對比度（系統淺色模式下同樣清晰）。"
+          }
+        }
+      }
+    },
+    "Cleaner iOS Home Overview Cards": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleaner iOS Home Overview Cards"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS ホーム概要カードの見た目を改善"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS 홈 개요 카드 디자인 개선"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更清爽的 iOS 首页概览卡片"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更清爽的 iOS 首頁概覽卡片"
+          }
+        }
+      }
+    },
+    "Removed the top inner shadow and refraction band from iOS Home overview cards by switching to clean native secondarySystemGroupedBackground surfaces with a crisp hairline border in Light and Dark mode.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removed the top inner shadow and refraction band from iOS Home overview cards by switching to clean native secondarySystemGroupedBackground surfaces with a crisp hairline border in Light and Dark mode."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS ホーム概要カードの背景をネイティブの secondarySystemGroupedBackground と繊細なヘアライン枠に切り替え、ライト／ダーク両モードでカード上部の内側シャドウや屈折帯を取り除きました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS 홈 개요 카드 배경을 네이티브 secondarySystemGroupedBackground와 얇은 헤어라인 테두리로 전환해 라이트/다크 모드 모두에서 카드 상단의 내부 그림자와 굴절 띠를 제거했습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将 iOS 首页概览卡片切换为原生 secondarySystemGroupedBackground 背景配细腻 hairline 边框，在浅色与深色模式下彻底去除卡片顶部的内阴影与折射带。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將 iOS 首頁概覽卡片切換為原生 secondarySystemGroupedBackground 背景配細膩 hairline 邊框，在淺色與深色模式下徹底去除卡片頂部的內陰影與折射帶。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
