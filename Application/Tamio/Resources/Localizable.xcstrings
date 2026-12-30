@@ -86591,6 +86591,146 @@
           }
         }
       }
+    },
+    "In-Place Agent Updates & Live Logs": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In-Place Agent Updates & Live Logs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "页内更新 Agents 与实时日志"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "頁內更新 Agents 與即時日誌"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agents のインライン更新とライブログ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agents 인라인 업데이트 및 실시간 로그"
+          }
+        }
+      }
+    },
+    "Install, update, and uninstall agents directly over SSH without leaving the Agents page. Buttons morph into App Store–style progress rings right in each row—tap the ring to cancel, tap the row to watch live logs, and compare installed vs. latest versions side by side.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install, update, and uninstall agents directly over SSH without leaving the Agents page. Buttons morph into App Store–style progress rings right in each row—tap the ring to cancel, tap the row to watch live logs, and compare installed vs. latest versions side by side."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无需离开 Agents 页面即可通过 SSH 直接安装、更新和卸载 Agent。按钮在当前行原地变成 App Store 风格圆弧进度环——点圆环取消，点整行查看实时日志，并排对比当前与最新版本。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無需離開 Agents 頁面即可透過 SSH 直接安裝、更新與解除安裝 Agent。按鈕在目前列原地變成 App Store 風格圓弧進度環——點圓環取消，點整列檢視即時日誌，並排對比目前與最新版本。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agents ページから離れずに SSH 経由で直接インストール・更新・アンインストールできます。各行のボタンが App Store 風の進捗リングに変化し、リングでキャンセル、行タップでライブログ表示、現在と最新バージョンの並列比較に対応します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agents 페이지를 떠나지 않고 SSH로 직접 설치, 업데이트, 제거할 수 있습니다. 각 행의 버튼이 App Store 스타일 진행 링으로 전환되며 링을 탭해 취소하고, 행을 탭해 실시간 로그를 보며, 현재/최신 버전을 나란히 비교합니다."
+          }
+        }
+      }
+    },
+    "Native iOS 26 Pickers & Dark Live Activity Fix": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native iOS 26 Pickers & Dark Live Activity Fix"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生 iOS 26 分段栏与深色实时活动修复"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生 iOS 26 分段欄與深色即時動態修復"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ネイティブ iOS 26 ピッカーとダークライブアクティビティ修正"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "네이티브 iOS 26 피커 및 다크 실시간 현황 수정"
+          }
+        }
+      }
+    },
+    "Upgraded server detail tabs and agent filters to native iOS 26 UISegmentedControl with sliding Liquid Glass refraction, moved installable agents into a dedicated sheet, and fixed Lock Screen Live Activity colors in Dark Mode and Sleep Focus.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upgraded server detail tabs and agent filters to native iOS 26 UISegmentedControl with sliding Liquid Glass refraction, moved installable agents into a dedicated sheet, and fixed Lock Screen Live Activity colors in Dark Mode and Sleep Focus."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器详情页标签与 Agents 筛选栏升级为原生 iOS 26 UISegmentedControl（带滑动 Liquid Glass 折射透镜），未安装的 Agents 收入独立安装弹窗，并修复深色与睡眠模式下锁屏实时活动的文字对比度。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伺服器詳情頁標籤與 Agents 篩選欄升級為原生 iOS 26 UISegmentedControl（含滑動 Liquid Glass 折射透鏡），未安裝的 Agents 收入獨立安裝視窗，並修復深色與睡眠模式下鎖定畫面即時動態的文字對比度。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サーバー詳細タブと Agents フィルタをスライドする Liquid Glass レンズ付きのネイティブ iOS 26 UISegmentedControl に更新し、未インストールの Agents を専用シートへ整理。ダークモードおよび睡眠集中モードでのロック画面ライブアクティビティの文字色も修正しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "서버 상세 탭과 Agents 필터를 슬라이딩 Liquid Glass 렌즈가 적용된 네이티브 iOS 26 UISegmentedControl로 업그레이드하고, 미설치 Agents를 전용 시트로 옮겼으며, 다크 모드 및 수면 집중 모드에서의 잠금 화면 실시간 현황 텍스트 색상을 수정했습니다."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -13,6 +13,19 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-31
+
+### Added
+- **In-place agent installs, updates, and uninstalls with inline App Store progress rings.** Non-interactive agent actions on macOS and iOS now run directly over a dedicated streaming SSH connection (`ServerAgentCommandRunner`, 300s timeout, ANSI/CRLF stripping, cancelable, auto-rescan on success) with an **Open in Terminal** fallback for failures or interactive installers (`komari-agent`, `nezha-agent`). Clicking **Install** or **Update** (or **Update All**, run sequentially) turns that row’s button into an App Store–style circular progress ring with a centered stop square—tap the ring to cancel, tap the row or **View Log** to attach a live log sheet, and failed tasks open the log sheet automatically.
+- **Dedicated Install Agents picker and live latest-version comparison.** Main **Agents** pages now show installed agents only alongside a `+` button and browse card opening an **Install Agents** sheet listing installable agents (AI and Ops filters). Installed rows show current and latest versions side by side (adding `remoteLatestCommand` for `agy` plus 19 additional verified npm/PyPI/GitHub/API latest-version sources, 51 total).
+
+### Changed
+- **Removed primary Site buttons and upgraded iOS detail pickers to native `UISegmentedControl`.** Dropped **Site** primary buttons from agent rows (keeping documentation links inside each row’s `⋯` menu) and replaced the custom frosted tab/filter capsules on the iOS server detail page (`Overview | Charts | Processes | Containers | Agents`), Agents filter bar, and Install Agents sheet with native iOS 26 `UISegmentedControl` controls carrying the real sliding Liquid Glass selection lens.
+
+### Fixed
+- **Fixed Lock Screen Live Activity rendering dark text on dark backgrounds.** Replaced static `@Environment(\.colorScheme)` color lookups inside `LockScreenLiveActivityView` and Quick Launch widget borders with dynamic `UIColor` trait providers matching `activityBackgroundTint`, keeping text, pills, icons, and progress bars legible in Dark Mode and Sleep Focus.
+- **Fixed iOS execution sheet action buttons and delayed Done transition.** Switched **Copy Log** in the execution sheet to a `36pt` circular glass icon button so **Open in Terminal** never wraps onto two lines, and swapped the primary button to **Done** immediately on completion instead of waiting for background agent rescanning.
+
 ## [1.1.1] - 2026-12-30
 
 ### Added

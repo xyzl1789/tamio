@@ -79,7 +79,7 @@ public struct WhatsNewRelease: Identifiable, Sendable {
 
 public enum WhatsNewCatalog {
     public static var currentAppVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.1"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.2"
     }
 
     public static func releaseNotesURL(for version: String = currentAppVersion) -> URL {
@@ -100,6 +100,28 @@ public enum WhatsNewCatalog {
 
     public static var releases: [WhatsNewRelease] {
         [
+            WhatsNewRelease(
+                version: "1.1.2",
+                releaseNotesURL: releaseNotesURL(for: "1.1.2"),
+                features: [
+                    WhatsNewFeature(
+                        id: "inline-agent-install-rings",
+                        symbol: "arrow.down.circle.fill",
+                        tint: .blue,
+                        title: String(localized: "In-Place Agent Updates & Live Logs"),
+                        description: String(localized: "Install, update, and uninstall agents directly over SSH without leaving the Agents page. Buttons morph into App Store–style progress rings right in each row—tap the ring to cancel, tap the row to watch live logs, and compare installed vs. latest versions side by side."),
+                        platform: .all
+                    ),
+                    WhatsNewFeature(
+                        id: "native-ios26-pickers-and-dark-activity",
+                        symbol: "slider.horizontal.below.rectangle",
+                        tint: .indigo,
+                        title: String(localized: "Native iOS 26 Pickers & Dark Live Activity Fix"),
+                        description: String(localized: "Upgraded server detail tabs and agent filters to native iOS 26 UISegmentedControl with sliding Liquid Glass refraction, moved installable agents into a dedicated sheet, and fixed Lock Screen Live Activity colors in Dark Mode and Sleep Focus."),
+                        platform: .iOS
+                    ),
+                ]
+            ),
             WhatsNewRelease(
                 version: "1.1.1",
                 releaseNotesURL: releaseNotesURL(for: "1.1.1"),
