@@ -101,6 +101,13 @@ private struct MobileHomeOverviewDashboardHost: UIViewRepresentable {
         )
     }
 
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: MobileHomeOverviewDashboardUIView, context _: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite, width > 1 else {
+            return nil
+        }
+        return CGSize(width: width, height: uiView.fittingHeight(for: width))
+    }
+
     static func dismantleUIView(_ uiView: MobileHomeOverviewDashboardUIView, coordinator _: ()) {
         uiView.teardown()
     }
@@ -626,6 +633,7 @@ final class MobileHomeOverviewDashboardUIView: UIView {
     private var netChartHeightConstraint: NSLayoutConstraint?
     private let footerStart = UILabel()
     private let footerEnd = UILabel()
+    private var lastMeasuredWidth: CGFloat = 0
 
     init(model: MobileFleetOverviewModel) {
         self.model = model
@@ -637,10 +645,31 @@ final class MobileHomeOverviewDashboardUIView: UIView {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
+    func fittingHeight(for width: CGFloat) -> CGFloat {
+        let targetWidth = max(1, width)
+        let distCardWidth = isWide ? max(1, (targetWidth - 10) * 0.5) : targetWidth
+        distHintLabel.preferredMaxLayoutWidth = max(1, distCardWidth - 26)
+        // Measure rootStack instead of self so Auto Layout never re-enters intrinsicContentSize.
+        let size = rootStack.systemLayoutSizeFitting(
+            CGSize(width: targetWidth, height: UIView.layoutFittingCompressedSize.height),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel
+        )
+        return ceil(size.height)
+    }
+
     override var intrinsicContentSize: CGSize {
-        let r1: CGFloat = isWide ? 104 : (104 * 2 + 10)
-        let r2: CGFloat = isWide ? 330 : (310 + 10 + 276)
-        return CGSize(width: UIView.noIntrinsicMetric, height: r1 + 10 + r2)
+        let fallbackWidth = max(1, (window?.bounds.width ?? 393) - 32)
+        let width = bounds.width > 1 ? bounds.width : fallbackWidth
+        return CGSize(width: UIView.noIntrinsicMetric, height: fittingHeight(for: width))
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds.width > 1, abs(bounds.width - lastMeasuredWidth) > 0.5 {
+            lastMeasuredWidth = bounds.width
+            invalidateIntrinsicContentSize()
+        }
     }
 
     func apply(totalMachines: Int, fleetSize: Int, isWide: Bool, isVisible: Bool, reduceMotion: Bool) {
@@ -779,6 +808,7 @@ final class MobileHomeOverviewDashboardUIView: UIView {
         l.text = text
         l.font = .preferredFont(forTextStyle: .caption2).withWeight(.semibold)
         l.textColor = .secondaryLabel
+        l.setContentCompressionResistancePriority(.required, for: .vertical)
         return l
     }
 
@@ -861,6 +891,8 @@ final class MobileHomeOverviewDashboardUIView: UIView {
         let title = UILabel()
         title.text = String(localized: "Node Distribution")
         title.font = .preferredFont(forTextStyle: .subheadline).withWeight(.semibold)
+        title.setContentCompressionResistancePriority(.required, for: .vertical)
+        title.setContentHuggingPriority(.required, for: .vertical)
 
         resetGlobeBtn.setImage(UIImage(systemName: "arrow.counterclockwise"), for: .normal)
         resetGlobeBtn.addTarget(self, action: #selector(onResetGlobe), for: .touchUpInside)
@@ -878,6 +910,8 @@ final class MobileHomeOverviewDashboardUIView: UIView {
         let header = UIStackView(arrangedSubviews: [title, UIView(), resetGlobeBtn, stylePicker])
         header.alignment = .center
         header.spacing = 8
+        header.setContentCompressionResistancePriority(.required, for: .vertical)
+        header.setContentHuggingPriority(.required, for: .vertical)
 
         let gh = globeSlot.heightAnchor.constraint(equalToConstant: 226)
         gh.isActive = true
@@ -901,6 +935,8 @@ final class MobileHomeOverviewDashboardUIView: UIView {
         distHintLabel.font = .preferredFont(forTextStyle: .caption2)
         distHintLabel.textColor = .tertiaryLabel
         distHintLabel.numberOfLines = 0
+        distHintLabel.lineBreakMode = .byWordWrapping
+        distHintLabel.setContentCompressionResistancePriority(.required, for: .vertical)
 
         distCard.embed(axis: .vertical, views: [header, globeSlot, pillScroll, distHintLabel], spacing: 10)
     }
@@ -909,24 +945,33 @@ final class MobileHomeOverviewDashboardUIView: UIView {
         let title = UILabel()
         title.text = String(localized: "Live Network")
         title.font = .preferredFont(forTextStyle: .subheadline).withWeight(.semibold)
+        title.setContentCompressionResistancePriority(.required, for: .vertical)
+        title.setContentHuggingPriority(.required, for: .vertical)
 
         unpinBtn.setTitle(String(localized: "Unpin"), for: .normal)
         unpinBtn.titleLabel?.font = .preferredFont(forTextStyle: .caption2).withWeight(.medium)
+        unpinBtn.setContentCompressionResistancePriority(.required, for: .vertical)
         unpinBtn.addTarget(self, action: #selector(onUnpin), for: .touchUpInside)
         unpinBtn.isHidden = true
 
         windowBtn.showsMenuAsPrimaryAction = true
         windowBtn.titleLabel?.font = .preferredFont(forTextStyle: .caption2).withWeight(.medium)
+        windowBtn.setContentCompressionResistancePriority(.required, for: .vertical)
         rebuildWindowMenu()
 
         let header = UIStackView(arrangedSubviews: [title, UIView(), unpinBtn, windowBtn])
         header.alignment = .center
         header.spacing = 8
+        header.setContentCompressionResistancePriority(.required, for: .vertical)
+        header.setContentHuggingPriority(.required, for: .vertical)
 
         upVal.font = .monospacedDigitSystemFont(ofSize: 15, weight: .semibold)
+        upVal.setContentCompressionResistancePriority(.required, for: .vertical)
         downVal.font = .monospacedDigitSystemFont(ofSize: 15, weight: .semibold)
+        downVal.setContentCompressionResistancePriority(.required, for: .vertical)
         peakLbl.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
         peakLbl.textColor = .tertiaryLabel
+        peakLbl.setContentCompressionResistancePriority(.required, for: .vertical)
 
         let upStack = UIStackView(arrangedSubviews: [makeCaption(String(localized: "Upload")), upVal])
         upStack.axis = .vertical
@@ -937,6 +982,7 @@ final class MobileHomeOverviewDashboardUIView: UIView {
         let statsRow = UIStackView(arrangedSubviews: [upStack, downStack, UIView(), peakLbl])
         statsRow.alignment = .center
         statsRow.spacing = 16
+        statsRow.setContentCompressionResistancePriority(.required, for: .vertical)
 
         let ch = netChart.heightAnchor.constraint(equalToConstant: 152)
         ch.isActive = true
@@ -959,9 +1005,13 @@ final class MobileHomeOverviewDashboardUIView: UIView {
 
         footerStart.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
         footerStart.textColor = .tertiaryLabel
+        footerStart.setContentCompressionResistancePriority(.required, for: .vertical)
         footerEnd.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
         footerEnd.textColor = .tertiaryLabel
+        footerEnd.setContentCompressionResistancePriority(.required, for: .vertical)
         let footer = UIStackView(arrangedSubviews: [footerStart, UIView(), footerEnd])
+        footer.setContentCompressionResistancePriority(.required, for: .vertical)
+        footer.heightAnchor.constraint(greaterThanOrEqualToConstant: 12).isActive = true
 
         netCard.embed(axis: .vertical, views: [header, statsRow, netChart, footer], spacing: 10)
     }
@@ -1125,7 +1175,11 @@ final class MobileHomeOverviewDashboardUIView: UIView {
         let onlineCount = regions.filter(\.hasOnline).count
         animateTextChange(kpi4Count, to: "\(regions.count)")
         animateTextChange(kpi4Active, to: "\(onlineCount)/\(regions.count)")
-        distHintLabel.isHidden = !regions.isEmpty
+        let shouldHideHint = !regions.isEmpty
+        if distHintLabel.isHidden != shouldHideHint {
+            distHintLabel.isHidden = shouldHideHint
+            invalidateIntrinsicContentSize()
+        }
 
         kpi4Pills.arrangedSubviews.forEach { $0.removeFromSuperview() }
         distPillsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
