@@ -836,6 +836,9 @@ struct AssistantView: View {
                             showModelPicker = true
                         } label: {
                             HStack(spacing: 5) {
+                                if let kind = AIModelVendor.detect(for: active.model).brandKind {
+                                    AIProviderInlineIcon(kind: kind, size: 13)
+                                }
                                 Text(active.model)
                                     .font(.caption.monospaced().weight(.medium))
                                 Image(systemName: "chevron.up.chevron.down")

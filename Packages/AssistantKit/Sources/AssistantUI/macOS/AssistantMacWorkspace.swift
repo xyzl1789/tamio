@@ -179,12 +179,16 @@ import UniformTypeIdentifiers
                         if let onTapModel {
                             Button(action: onTapModel) {
                                 HStack(spacing: 6) {
-                                    AIProviderInlineIcon(
-                                        selection: activeSelection,
-                                        providerStore: assistant.providerStore,
-                                        size: 13
-                                    )
                                     let model = assistant.activeModelLabel()
+                                    if !model.isEmpty, let kind = AIModelVendor.detect(for: model).brandKind {
+                                        AIProviderInlineIcon(kind: kind, size: 13)
+                                    } else {
+                                        AIProviderInlineIcon(
+                                            selection: activeSelection,
+                                            providerStore: assistant.providerStore,
+                                            size: 13
+                                        )
+                                    }
                                     Text(model.isEmpty ? assistant.activeProviderLabel : model)
                                         .font(.system(size: 11.5, weight: .medium))
                                         .foregroundStyle(.secondary)
@@ -1033,12 +1037,17 @@ import UniformTypeIdentifiers
 
                     let model = assistant.activeModelLabel()
                     if !model.isEmpty {
-                        Text(model)
-                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.primary.opacity(0.06), in: Capsule())
+                        HStack(spacing: 4) {
+                            if let kind = AIModelVendor.detect(for: model).brandKind {
+                                AIProviderInlineIcon(kind: kind, size: 11)
+                            }
+                            Text(model)
+                                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.primary.opacity(0.06), in: Capsule())
                     }
 
                     Image(systemName: "chevron.down")

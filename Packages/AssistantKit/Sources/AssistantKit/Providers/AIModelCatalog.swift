@@ -84,14 +84,39 @@ public nonisolated struct AIModelVendor: Identifiable, Hashable, Sendable {
 
     public static func detect(for modelID: String) -> AIModelVendor {
         let trimmed = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let slash = trimmed.firstIndex(of: "/") {
-            let prefix = String(trimmed[..<slash]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if !prefix.isEmpty {
-                return vendor(forNormalizedKey: prefix)
-            }
+        let segments = trimmed
+            .split(separator: "/")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        // Prefer the leaf model name so routed IDs like `auto/deepseek-v4.1-flash`
+        // or `github-copilot/gemini-4-hydrogen` resolve to the actual model family.
+        if let leaf = segments.last, let matched = detectByModelPrefix(leaf) {
+            return matched
         }
 
-        let lower = trimmed.lowercased()
+        if segments.count > 1 {
+            let prefixes = segments.dropLast()
+            for prefix in prefixes {
+                let candidate = vendor(forNormalizedKey: prefix)
+                if candidate.brandKind != nil {
+                    return candidate
+                }
+            }
+            for prefix in prefixes {
+                let candidate = vendor(forNormalizedKey: prefix)
+                if isKnownNonBrandVendorKey(candidate.key) {
+                    return candidate
+                }
+            }
+            return vendor(forNormalizedKey: prefixes[0])
+        }
+
+        return vendor(forNormalizedKey: "other")
+    }
+
+    private static func detectByModelPrefix(_ modelName: String) -> AIModelVendor? {
+        let lower = modelName.lowercased()
         if lower.hasPrefix("gpt-") || lower.hasPrefix("o1") || lower.hasPrefix("o3") || lower.hasPrefix("o4") || lower.hasPrefix("chatgpt-") {
             return vendor(forNormalizedKey: "openai")
         }
@@ -125,7 +150,16 @@ public nonisolated struct AIModelVendor: Identifiable, Hashable, Sendable {
         if lower.hasPrefix("minimax") || lower.hasPrefix("abab") {
             return vendor(forNormalizedKey: "minimax")
         }
-        return vendor(forNormalizedKey: "other")
+        return nil
+    }
+
+    private static func isKnownNonBrandVendorKey(_ key: String) -> Bool {
+        switch key {
+        case "qwen", "meta", "mistral", "zhipu", "moonshot", "minimax":
+            true
+        default:
+            false
+        }
     }
 
     public static func vendor(forNormalizedKey rawKey: String) -> AIModelVendor {
@@ -133,14 +167,20 @@ public nonisolated struct AIModelVendor: Identifiable, Hashable, Sendable {
         switch key {
         case "openai":
             return AIModelVendor(key: "openai", displayName: "OpenAI", brandKind: .openAI)
-        case "anthropic":
+        case "anthropic", "claude":
             return AIModelVendor(key: "anthropic", displayName: "Anthropic", brandKind: .anthropic)
-        case "google":
+        case "google", "gemini":
             return AIModelVendor(key: "google", displayName: "Google", brandKind: .gemini)
         case "deepseek":
             return AIModelVendor(key: "deepseek", displayName: "DeepSeek", brandKind: .deepSeek)
         case "xai", "x-ai":
             return AIModelVendor(key: "xai", displayName: "xAI", brandKind: .xAI)
+        case "openrouter":
+            return AIModelVendor(key: "openrouter", displayName: "OpenRouter", brandKind: .openRouter)
+        case "ollama":
+            return AIModelVendor(key: "ollama", displayName: "Ollama", brandKind: .ollama)
+        case "magpie":
+            return AIModelVendor(key: "magpie", displayName: "Magpie", brandKind: .magpie)
         case "qwen":
             return AIModelVendor(key: "qwen", displayName: "Qwen", brandKind: nil)
         case "meta", "meta-llama":

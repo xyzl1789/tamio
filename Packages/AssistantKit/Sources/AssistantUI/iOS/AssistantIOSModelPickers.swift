@@ -428,7 +428,8 @@ import UniformTypeIdentifiers
                     pinnedList.append(PinnedEntry(provider: provider, info: info))
                 }
                 if modelFilter != .pinned, !partitioned.others.isEmpty {
-                    let showsIcons = AIModelCatalog.vendorGroups(for: merged).filter { $0.brandKind != nil }.count >= 2
+                    let minBrands = provider.kind.category == .cloud ? 2 : 1
+                    let showsIcons = AIModelCatalog.vendorGroups(for: merged).filter { $0.brandKind != nil }.count >= minBrands
                     groups.append(ProviderModelGroup(provider: provider, items: partitioned.others, showsBrandIcons: showsIcons))
                 }
             }

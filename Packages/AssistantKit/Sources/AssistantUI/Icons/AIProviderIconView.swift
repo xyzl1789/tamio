@@ -733,6 +733,69 @@ public struct AIProviderIconPickerSheet: View {
             needsLayout = true
         }
     }
+
+    @MainActor
+    public final class AIProviderInlineIconNSView: NSImageView {
+        private var currentSource: AIProviderIconSource = .appleIntelligence
+        private var currentSize: CGFloat = 14
+
+        public init(source: AIProviderIconSource = .appleIntelligence, size: CGFloat = 14) {
+            super.init(frame: NSRect(x: 0, y: 0, width: size, height: size))
+            imageScaling = .scaleProportionallyUpOrDown
+            translatesAutoresizingMaskIntoConstraints = false
+            configure(source: source, size: size)
+        }
+
+        @available(*, unavailable)
+        required init?(coder _: NSCoder) { fatalError() }
+
+        override public var intrinsicContentSize: NSSize {
+            NSSize(width: currentSize, height: currentSize)
+        }
+
+        override public func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            render()
+        }
+
+        public func configure(source: AIProviderIconSource, size: CGFloat) {
+            currentSource = source
+            currentSize = size
+            invalidateIntrinsicContentSize()
+            render()
+        }
+
+        private func render() {
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                switch currentSource {
+                case .appleIntelligence:
+                    let cfg = NSImage.SymbolConfiguration(pointSize: currentSize, weight: .medium)
+                    let img = NSImage(systemSymbolName: AssistantSystemSymbols.appleIntelligence, accessibilityDescription: nil)?
+                        .withSymbolConfiguration(cfg)
+                    img?.isTemplate = true
+                    contentTintColor = .systemPurple
+                    image = img
+                case let .brandAsset(name, tint):
+                    let img = Bundle.module.image(forResource: NSImage.Name(name))
+                    if currentSource.isMonochromeTemplate {
+                        img?.isTemplate = true
+                        contentTintColor = tint.nsColor
+                    } else {
+                        img?.isTemplate = false
+                        contentTintColor = nil
+                    }
+                    image = img
+                case let .symbol(symbolName, tint):
+                    let cfg = NSImage.SymbolConfiguration(pointSize: currentSize, weight: .medium)
+                    let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+                        .withSymbolConfiguration(cfg)
+                    img?.isTemplate = true
+                    contentTintColor = tint.nsColor
+                    image = img
+                }
+            }
+        }
+    }
 #elseif canImport(UIKit)
     import UIKit
 

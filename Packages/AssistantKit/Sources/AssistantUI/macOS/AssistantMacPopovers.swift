@@ -84,7 +84,8 @@ import SwiftUI
             let currentVendors: [AIModelVendor] = currentInspected.map {
                 AIModelCatalog.vendorGroups(for: $0.mergedModels)
             } ?? []
-            let showsBrandIcons = currentVendors.filter { $0.brandKind != nil }.count >= 2
+            let minBrands = currentInspected.map { $0.kind.category == .cloud ? 2 : 1 } ?? 2
+            let showsBrandIcons = currentVendors.filter { $0.brandKind != nil }.count >= minBrands
             let searching = isSearchingGlobally
 
             VStack(spacing: 0) {
@@ -536,8 +537,9 @@ import SwiftUI
                             .padding(.vertical, 24)
                     } else {
                         ForEach(groupedResults, id: \.provider.id) { group in
+                            let minBrands = group.provider.kind.category == .cloud ? 2 : 1
                             let showsBrandIcons = AIModelCatalog.vendorGroups(for: group.provider.mergedModels)
-                                .filter { $0.brandKind != nil }.count >= 2
+                                .filter { $0.brandKind != nil }.count >= minBrands
                             HStack(spacing: 6) {
                                 AIProviderInlineIcon(config: group.provider, size: 12)
                                 Text(group.provider.name)

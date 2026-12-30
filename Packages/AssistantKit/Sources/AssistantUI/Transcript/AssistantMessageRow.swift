@@ -732,10 +732,16 @@ private struct AssistantMessageFooterView: View {
     var body: some View {
         HStack(spacing: 8) {
             if let label = message.modelLabel, !label.isEmpty {
-                Text(label)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
+                let vendor = AIModelVendor.detect(for: label)
+                HStack(spacing: 4) {
+                    if let kind = vendor.brandKind {
+                        AIProviderInlineIcon(kind: kind, size: 11)
+                    }
+                    Text(label)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             if let usage = message.tokenUsage {

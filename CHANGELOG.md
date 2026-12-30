@@ -13,7 +13,11 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+### Added
+- **Added model-matched brand icons across the AI Assistant on macOS and iOS.** Updated `AIModelVendor.detect(for:)` to inspect the leaf model segment before falling back to path prefixes so routed IDs such as `auto/deepseek-v4.1-flash`, `github-copilot/gemini-4-hydrogen`, and `openrouter/anthropic/claude-sonnet-4-6` resolve to their real model family (and mapped `gemini`, `claude`, `openrouter`, `ollama`, and `magpie` keys). Displayed matching `AIProviderInlineIcon` / `AIProviderInlineIconNSView` glyphs in AI reply footers, macOS and iOS toolbar/welcome model pills, and gateway/router model pickers.
+
 ### Fixed
+- **Fixed the iOS Home Live Network card title being clipped at the top.** Replaced the hardcoded `intrinsicContentSize` height in `MobileHomeOverviewDashboardUIView` with dynamic `systemLayoutSizeFitting` measurement via `sizeThatFits(_:uiView:context:)`, added vertical compression resistance (`required`) to the Distribution and Live Network card headers/stats/footer, and invalidated intrinsic height when the region hint toggles.
 - **Fixed macOS AI Assistant composer hiding characters typed past ~240–260pt and interrupting CJK IME composition.** Moved off-width height probing in `MacComposerScrollView` onto a scratch TextKit 1 measurer so SwiftUI `sizeThatFits` probes never shrink the live `textContainer` (which wrapped subsequent text onto hidden lines below a 1-line clip rect), kept `cachedPreferredHeight` bound to the live width, stopped `updateNSView` from clobbering active `hasMarkedText()` IME composition or dropping first responder on unsolicited `requestedFocus` flips, and called `scrollRangeToVisible` after typing.
 
 ## [1.0.4] - 2026-12-29

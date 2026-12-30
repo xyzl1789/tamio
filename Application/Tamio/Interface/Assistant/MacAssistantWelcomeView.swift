@@ -390,7 +390,8 @@ private final class MacAssistantWelcomeNSView: NSScrollView {
         scopePill.isHidden = !hasMachines
         let scopeTitle = onlineScopedCount > 0 ? "\(scopedCountLabel) · \(onlineScopedCount) online" : scopedCountLabel
         scopePill.configure(title: scopeTitle, dotColor: onlineScopedCount > 0 ? RXNativeColor.success : RXNativeColor.inkTertiary)
-        modelPill.configure(title: modelLabel, dotColor: nil)
+        let modelIconSource = AIModelVendor.detect(for: modelLabel).brandKind.map { AIProviderIconSource.resolve(for: $0) }
+        modelPill.configure(title: modelLabel, dotColor: nil, iconSource: modelIconSource)
 
         skillsContainer.isHidden = quickSkills.isEmpty
         skillsCountButton.title = String(localized: "Browse all (\(totalEnabledSkills))") + " ›"
@@ -504,12 +505,15 @@ private final class WelcomeSkillPillButton: RXNativeButton {
 @MainActor
 private final class WelcomePillButton: RXNativeCardView {
     var onTap: (() -> Void)?
+    private let iconView = AIProviderInlineIconNSView(size: 12)
     private let dot = NSView()
     private let label = NSTextField(labelWithString: "")
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         cornerRadius = 14
+        iconView.isHidden = true
+        NSLayoutConstraint.activate([iconView.widthAnchor.constraint(equalToConstant: 12), iconView.heightAnchor.constraint(equalToConstant: 12)])
         dot.wantsLayer = true
         dot.layer?.cornerRadius = 3.25
         dot.translatesAutoresizingMaskIntoConstraints = false
@@ -527,7 +531,7 @@ private final class WelcomePillButton: RXNativeCardView {
         chev.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([chev.widthAnchor.constraint(equalToConstant: 10), chev.heightAnchor.constraint(equalToConstant: 10)])
 
-        let row = NSStackView(views: [dot, label, chev])
+        let row = NSStackView(views: [iconView, dot, label, chev])
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 6
@@ -542,13 +546,20 @@ private final class WelcomePillButton: RXNativeCardView {
         ])
     }
 
-    func configure(title: String, dotColor: NSColor?) {
+    func configure(title: String, dotColor: NSColor?, iconSource: AIProviderIconSource? = nil) {
         label.stringValue = title
-        if let dotColor {
-            dot.isHidden = false
-            dot.layer?.backgroundColor = dotColor.cgColor
-        } else {
+        if let iconSource {
+            iconView.configure(source: iconSource, size: 12)
+            iconView.isHidden = false
             dot.isHidden = true
+        } else {
+            iconView.isHidden = true
+            if let dotColor {
+                dot.isHidden = false
+                dot.layer?.backgroundColor = dotColor.cgColor
+            } else {
+                dot.isHidden = true
+            }
         }
     }
 

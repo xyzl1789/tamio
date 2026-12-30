@@ -312,12 +312,17 @@ struct MacAssistantView: View {
 
                 let model = assistant.activeModelLabel()
                 if !model.isEmpty {
-                    Text(model)
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.rxInkSecondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.primary.opacity(0.06), in: Capsule())
+                    HStack(spacing: 4) {
+                        if let kind = AIModelVendor.detect(for: model).brandKind {
+                            AIProviderInlineIcon(kind: kind, size: 11)
+                        }
+                        Text(model)
+                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.rxInkSecondary)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.primary.opacity(0.06), in: Capsule())
                 }
 
                 Image(systemName: "chevron.down")

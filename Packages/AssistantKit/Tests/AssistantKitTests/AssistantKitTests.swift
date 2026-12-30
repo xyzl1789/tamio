@@ -1190,6 +1190,16 @@ final class AssistantKitTests: XCTestCase {
         XCTAssertEqual(AIModelVendor.detect(for: "glm-4-plus").key, "zhipu")
         XCTAssertEqual(AIModelVendor.detect(for: "kimi-k2").key, "moonshot")
 
+        // Routed gateway IDs should resolve by leaf model family before falling back to prefix.
+        XCTAssertEqual(AIModelVendor.detect(for: "auto/deepseek-v4.1-flash").brandKind, .deepSeek)
+        XCTAssertEqual(AIModelVendor.detect(for: "github-copilot/gemini-4-hydrogen").brandKind, .gemini)
+        XCTAssertEqual(AIModelVendor.detect(for: "openrouter/anthropic/claude-sonnet-4-6").brandKind, .anthropic)
+        XCTAssertEqual(AIModelVendor.detect(for: "azure/gpt-5").brandKind, .openAI)
+        XCTAssertEqual(AIModelVendor.detect(for: "openai/custom-ft").brandKind, .openAI)
+        XCTAssertEqual(AIModelVendor.detect(for: "gemini/custom-preview").brandKind, .gemini)
+        XCTAssertEqual(AIModelVendor.detect(for: "claude/custom-tuned").brandKind, .anthropic)
+        XCTAssertEqual(AIModelVendor.detect(for: "openrouter/mystery-model").brandKind, .openRouter)
+
         // Partitioned ordering: pinned first, recommended before others, filters & multi-token query.
         let models = [
             "x-ai/grok-3",
