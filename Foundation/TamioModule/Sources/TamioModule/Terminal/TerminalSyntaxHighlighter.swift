@@ -160,8 +160,15 @@ public struct TerminalSyntaxPalette: Sendable, Equatable {
 public final class TerminalSyntaxHighlighter: @unchecked Sendable {
     private let lock = NSLock()
     private var inAltScreen = false
-    private var hasActiveColor = false
+    private var hasActiveForeground = false
+    private var hasActiveBackground = false
     private var pendingLine = ""
+    private var isBufferingLine = false
+    private static let maxPendingLineLength = 8192
+
+    private var hasActiveColor: Bool {
+        hasActiveForeground || hasActiveBackground
+    }
 
     private struct CompiledRule: Sendable {
         let regex: NSRegularExpression
@@ -170,6 +177,8 @@ public final class TerminalSyntaxHighlighter: @unchecked Sendable {
     }
 
     private let baseRegexes: [(NSRegularExpression, KeyPath<TerminalSyntaxPalette, String>, Bool)]
+    private let incompleteLogStartRegex: NSRegularExpression?
+    private let logLevelHintRegex: NSRegularExpression?
 
     public init() {
         let specs: [(String, KeyPath<TerminalSyntaxPalette, String>, Bool)] = [
@@ -187,13 +196,21 @@ public final class TerminalSyntaxHighlighter: @unchecked Sendable {
             guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
             return (re, kp, bold)
         }
+        incompleteLogStartRegex = try? NSRegularExpression(
+            pattern: #"^\s*(?:\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\s+\d{2}:\d{2})"#
+        )
+        logLevelHintRegex = try? NSRegularExpression(
+            pattern: #"\b(?:FATAL|CRITICAL|PANIC|ERROR|ERR|WARN|WARNING|INFO|NOTICE|DEBUG|TRACE|SUCCESS)\b"#
+        )
     }
 
     public func reset() {
         lock.lock()
         inAltScreen = false
-        hasActiveColor = false
+        hasActiveForeground = false
+        hasActiveBackground = false
         pendingLine = ""
+        isBufferingLine = false
         lock.unlock()
     }
 
@@ -208,8 +225,10 @@ public final class TerminalSyntaxHighlighter: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
+        let wasBuffering = isBufferingLine
         let combined = pendingLine + input
         pendingLine = ""
+        isBufferingLine = false
 
         var out = String()
         out.reserveCapacity(combined.count + 32)
@@ -221,10 +240,15 @@ public final class TerminalSyntaxHighlighter: @unchecked Sendable {
                 cursor = combined.index(after: nl)
                 out.append(processSegment(line, palette: palette, customRules: customRules))
             } else {
-                // Flush trailing incomplete segment immediately (zero interactive prompt lag).
                 let tail = String(combined[cursor...])
-                updateModeState(for: tail)
-                out.append(tail)
+                if shouldBufferIncompleteLine(tail, wasBuffering: wasBuffering) {
+                    pendingLine = tail
+                    isBufferingLine = true
+                } else {
+                    // Flush trailing incomplete segment immediately (zero interactive prompt lag).
+                    updateModeState(for: tail)
+                    out.append(tail)
+                }
                 break
             }
         }
@@ -236,13 +260,15 @@ public final class TerminalSyntaxHighlighter: @unchecked Sendable {
         palette: TerminalSyntaxPalette,
         customRules: [TerminalSyntaxCustomRule]
     ) -> String {
-        // Track alt-screen transitions even if the line contains mixed sequences.
+        // Track alt-screen transitions and active SGR color state even if the line contains mixed sequences.
         let wasAlt = inAltScreen
         let wasColored = hasActiveColor
+        let lineHasColor = containsColorSGR(line)
         updateModeState(for: line)
 
-        // Never alter TUI / alt-screen content or lines already carrying non-reset SGR colors.
-        if wasAlt || inAltScreen || line.contains("\u{1B}[") || wasColored {
+        // Never alter TUI / alt-screen content or lines already carrying active SGR colors.
+        // Non-color CSI sequences (e.g. \x1b[K, \x1b[0m, \x1b[?2004l) do not suppress highlighting.
+        if wasAlt || inAltScreen || wasColored || lineHasColor {
             return line
         }
 
@@ -257,6 +283,66 @@ public final class TerminalSyntaxHighlighter: @unchecked Sendable {
             body.removeLast()
         }
         guard !body.isEmpty else { return line }
+
+        // Split into literal text runs and non-color CSI escape runs so regex word boundaries
+        // work cleanly immediately after sequences like \x1b[0m and escapes are never altered.
+        var result = String()
+        result.reserveCapacity(body.count + 48)
+        var anyHighlighted = false
+
+        let segments = splitCSISegments(body)
+        for segment in segments {
+            if segment.isEscape {
+                result.append(segment.text)
+            } else if let styled = highlightPlainText(segment.text, palette: palette, customRules: customRules) {
+                anyHighlighted = true
+                result.append(styled)
+            } else {
+                result.append(segment.text)
+            }
+        }
+        guard anyHighlighted else { return line }
+        result.append(ending)
+        return result
+    }
+
+    private func splitCSISegments(_ text: String) -> [(isEscape: Bool, text: String)] {
+        guard text.contains("\u{1B}[") else {
+            return [(false, text)]
+        }
+        let bytes = Array(text.utf8)
+        var segments: [(Bool, String)] = []
+        var plainStart = 0
+        var i = 0
+        while i + 1 < bytes.count {
+            if bytes[i] == 0x1B && bytes[i + 1] == 0x5B { // ESC [
+                if i > plainStart {
+                    segments.append((false, String(decoding: bytes[plainStart ..< i], as: UTF8.self)))
+                }
+                var j = i + 2
+                while j < bytes.count && !(0x40 ... 0x7E).contains(bytes[j]) {
+                    j += 1
+                }
+                let end = min(j + 1, bytes.count)
+                segments.append((true, String(decoding: bytes[i ..< end], as: UTF8.self)))
+                i = end
+                plainStart = end
+            } else {
+                i += 1
+            }
+        }
+        if plainStart < bytes.count {
+            segments.append((false, String(decoding: bytes[plainStart...], as: UTF8.self)))
+        }
+        return segments
+    }
+
+    private func highlightPlainText(
+        _ body: String,
+        palette: TerminalSyntaxPalette,
+        customRules: [TerminalSyntaxCustomRule]
+    ) -> String? {
+        guard !body.isEmpty else { return nil }
 
         // Collect non-overlapping matches in priority order.
         let nsBody = body as NSString
@@ -296,11 +382,11 @@ public final class TerminalSyntaxHighlighter: @unchecked Sendable {
             }
         }
 
-        guard !spans.isEmpty else { return line }
+        guard !spans.isEmpty else { return nil }
         spans.sort { $0.range.location < $1.range.location }
 
         var result = String()
-        result.reserveCapacity(body.count + spans.count * 24 + ending.count)
+        result.reserveCapacity(body.count + spans.count * 24)
         var utf16Pos = 0
         for span in spans {
             if span.range.location > utf16Pos {
@@ -314,8 +400,52 @@ public final class TerminalSyntaxHighlighter: @unchecked Sendable {
         if utf16Pos < nsBody.length {
             result.append(nsBody.substring(from: utf16Pos))
         }
-        result.append(ending)
         return result
+    }
+
+    private func shouldBufferIncompleteLine(_ tail: String, wasBuffering: Bool) -> Bool {
+        if tail.isEmpty || inAltScreen || hasActiveColor { return false }
+        if tail.utf8.count > Self.maxPendingLineLength { return false }
+        if tail.contains("\u{1B}[?1049h") || tail.contains("\u{1B}[?47h") || tail.contains("\u{1B}[?1047h") {
+            return false
+        }
+        if containsColorSGR(tail) { return false }
+        if looksLikePrompt(tail) { return false }
+        if wasBuffering { return true }
+
+        let nsRange = NSRange(location: 0, length: (tail as NSString).length)
+        if let re = incompleteLogStartRegex, re.firstMatch(in: tail, range: nsRange) != nil {
+            return true
+        }
+        if let re = logLevelHintRegex, re.firstMatch(in: tail, range: nsRange) != nil {
+            return true
+        }
+        return false
+    }
+
+    private func looksLikePrompt(_ tail: String) -> Bool {
+        let suffixes = ["$ ", "# ", "% ", "> ", ": "]
+        if suffixes.contains(where: { tail.hasSuffix($0) }) { return true }
+        if tail.utf8.count <= 128 {
+            let trimmed = tail.trimmingCharacters(in: .whitespaces)
+            if let last = trimmed.last, ["$", "#", "%", ">", ":"].contains(last) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func containsColorSGR(_ text: String) -> Bool {
+        guard text.contains("\u{1B}[") else { return false }
+        var fg = hasActiveForeground
+        var bg = hasActiveBackground
+        var sawColor = false
+        forEachSGR(in: text) { params in
+            if applySGR(params: params, fg: &fg, bg: &bg) {
+                sawColor = true
+            }
+        }
+        return sawColor
     }
 
     private func updateModeState(for text: String) {
@@ -326,10 +456,18 @@ public final class TerminalSyntaxHighlighter: @unchecked Sendable {
         }
         if text.contains("\u{1B}[?1049l") || text.contains("\u{1B}[?47l") || text.contains("\u{1B}[?1047l") {
             inAltScreen = false
-            hasActiveColor = false
+            hasActiveForeground = false
+            hasActiveBackground = false
         }
 
-        // Update active SGR color state so multi-line colored blocks stay intact.
+        // Update active foreground/background SGR color state so multi-line colored blocks stay intact
+        // without getting stuck on compound resets (0;39, 39;49) or non-color attributes (1, 22, 24, 27).
+        forEachSGR(in: text) { params in
+            _ = applySGR(params: params, fg: &hasActiveForeground, bg: &hasActiveBackground)
+        }
+    }
+
+    private func forEachSGR(in text: String, body: (String) -> Void) {
         let bytes = Array(text.utf8)
         var i = 0
         while i + 2 < bytes.count {
@@ -341,16 +479,79 @@ public final class TerminalSyntaxHighlighter: @unchecked Sendable {
                     j += 1
                 }
                 if j < bytes.count && bytes[j] == 0x6D { // 'm'
-                    if params.isEmpty || params == "0" || params == "00" || params == "39" || params == "49" {
-                        hasActiveColor = false
-                    } else {
-                        hasActiveColor = true
-                    }
+                    body(params)
                 }
                 i = j + 1
             } else {
                 i += 1
             }
         }
+    }
+
+    /// Applies one CSI ...m parameter string to fg/bg state.
+    /// Returns true if the sequence set any foreground or background color.
+    @discardableResult
+    private func applySGR(params: String, fg: inout Bool, bg: inout Bool) -> Bool {
+        if params.isEmpty {
+            fg = false
+            bg = false
+            return false
+        }
+        var setColor = false
+        let tokens = params.split(separator: ";", omittingEmptySubsequences: false)
+        var idx = 0
+        while idx < tokens.count {
+            let token = tokens[idx]
+            let hasColonSubparams = token.contains(":")
+            let codeText = hasColonSubparams ? token.prefix(while: { $0 != ":" }) : token
+            let code = codeText.isEmpty ? 0 : (Int(codeText) ?? -1)
+
+            switch code {
+            case 0:
+                fg = false
+                bg = false
+            case 30 ... 37, 90 ... 97:
+                fg = true
+                setColor = true
+            case 39:
+                fg = false
+            case 40 ... 47, 100 ... 107:
+                bg = true
+                setColor = true
+            case 49:
+                bg = false
+            case 38:
+                fg = true
+                setColor = true
+                if !hasColonSubparams, idx + 1 < tokens.count {
+                    let mode = Int(tokens[idx + 1])
+                    if mode == 5 {
+                        idx += 3
+                        continue
+                    } else if mode == 2 {
+                        idx += 5
+                        continue
+                    }
+                }
+            case 48:
+                bg = true
+                setColor = true
+                if !hasColonSubparams, idx + 1 < tokens.count {
+                    let mode = Int(tokens[idx + 1])
+                    if mode == 5 {
+                        idx += 3
+                        continue
+                    } else if mode == 2 {
+                        idx += 5
+                        continue
+                    }
+                }
+            default:
+                // Non-color attributes (bold 1, dim 2, underline 4, reverse 7, resets 22/24/27, etc.)
+                break
+            }
+            idx += 1
+        }
+        return setColor
     }
 }
