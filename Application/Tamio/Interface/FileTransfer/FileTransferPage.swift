@@ -718,6 +718,10 @@ private final class FilePaneNSView: NSView, NSSearchFieldDelegate {
                 Task { await self.report(browser.makeFolder(named: name)) }
             }
         }
+        tableVC.onUpload = { [weak self] in
+            guard let self, !self.isLocal else { return }
+            self.uploadFromPanel()
+        }
         tableVC.onRefresh = { [weak self] in self?.model.browser?.reload() }
         tableVC.onArrive = { [weak self] payload, folder in
             self?.arrive(payload, into: folder)
@@ -823,6 +827,7 @@ private final class FilePaneNSView: NSView, NSSearchFieldDelegate {
             sort: model.sort,
             ascending: model.ascending,
             peerTitle: peer.browser?.title,
+            peerIsLocal: peer.browser?.machine == nil,
             isLoading: browser.isLoading,
             error: browser.error
         )
@@ -1504,6 +1509,7 @@ private final class FilePaneTableViewController: NSViewController, NSTableViewDa
     private var machine: RDMachine?
     private var entries: [FileEntry] = []
     private var peerTitle: String?
+    private var peerIsLocal = false
     private var sort: PaneModel.SortColumn = .name
     private var ascending = true
     private var lastSnapshot: RenderSnapshot?
@@ -1523,6 +1529,7 @@ private final class FilePaneTableViewController: NSViewController, NSTableViewDa
     var onRename: ((FileEntry) -> Void)?
     var onDelete: (([FileEntry]) -> Void)?
     var onNewFolder: (() -> Void)?
+    var onUpload: (() -> Void)?
     var onRefresh: (() -> Void)?
     var onArrive: ((FileDragPayload, String) -> Void)?
 
@@ -1653,10 +1660,12 @@ private final class FilePaneTableViewController: NSViewController, NSTableViewDa
         sort: PaneModel.SortColumn,
         ascending: Bool,
         peerTitle: String?,
+        peerIsLocal: Bool,
         isLoading: Bool,
         error: String?
     ) {
         self.peerTitle = peerTitle
+        self.peerIsLocal = peerIsLocal
         self.machine = machine
 
         let signature = entries.map { "\($0.path)|\($0.size ?? -1)|\($0.modified?.timeIntervalSince1970 ?? 0)|\($0.permissions)" }
@@ -1878,42 +1887,104 @@ private final class FilePaneTableViewController: NSViewController, NSTableViewDa
         let menu = NSMenu()
         menu.delegate = self
 
+        // 1. Parent row ("..")
+        if isParentRow(row) {
+            let enter = NSMenuItem(title: String(localized: "Enter Directory"), action: #selector(menuOpenParent), keyEquivalent: "")
+            enter.target = self
+            menu.addItem(enter)
+            let copyPath = NSMenuItem(title: String(localized: "Copy Path"), action: #selector(menuCopyParentPath), keyEquivalent: "")
+            copyPath.target = self
+            menu.addItem(copyPath)
+            menu.addItem(.separator())
+            appendDirectoryMenuItems(to: menu)
+            return menu
+        }
+
+        // 2. Empty area
         guard row >= 0, let item = entry(forRow: row) else {
             let newFolder = NSMenuItem(title: String(localized: "New Folder…"), action: #selector(menuNewFolder), keyEquivalent: "")
             newFolder.target = self
             menu.addItem(newFolder)
+            if !isLocal {
+                let upload = NSMenuItem(title: String(localized: "Upload Files…"), action: #selector(menuUpload), keyEquivalent: "")
+                upload.target = self
+                menu.addItem(upload)
+            }
+            menu.addItem(.separator())
             let refresh = NSMenuItem(title: String(localized: "Refresh"), action: #selector(menuRefresh), keyEquivalent: "")
             refresh.target = self
             menu.addItem(refresh)
+            let copyPath = NSMenuItem(title: String(localized: "Copy Path"), action: #selector(menuCopyCurrentPath), keyEquivalent: "")
+            copyPath.target = self
+            menu.addItem(copyPath)
             return menu
         }
 
+        // 3. Selected file / folder row(s)
         let sel = selectedEntries()
         let targets = sel.contains(where: { $0.path == item.path }) ? sel : [item]
+        let isSingle = targets.count == 1
+        var addedPrimary = false
 
-        if item.isDirectory || isLocal {
-            let open = NSMenuItem(title: String(localized: "Open"), action: #selector(menuOpen), keyEquivalent: "")
+        if isSingle, item.isDirectory || isLocal {
+            let title = item.isDirectory ? String(localized: "Enter Directory") : String(localized: "Open")
+            let open = NSMenuItem(title: title, action: #selector(menuOpen), keyEquivalent: "")
             open.target = self
             menu.addItem(open)
+            addedPrimary = true
         }
         if let peerTitle {
-            let copyPeer = NSMenuItem(title: String(localized: "Copy to \(peerTitle)"), action: #selector(menuCopyToPeer), keyEquivalent: "")
+            let transferTitle: String = switch (isLocal, peerIsLocal) {
+            case (true, false): String(localized: "Upload")
+            case (false, true): String(localized: "Download")
+            default: String(localized: "Copy to \(peerTitle)")
+            }
+            let copyPeer = NSMenuItem(title: transferTitle, action: #selector(menuCopyToPeer), keyEquivalent: "")
             copyPeer.target = self
             menu.addItem(copyPeer)
+            addedPrimary = true
         }
+        if addedPrimary {
+            menu.addItem(.separator())
+        }
+
+        appendDirectoryMenuItems(to: menu)
         menu.addItem(.separator())
-        let rename = NSMenuItem(title: String(localized: "Rename…"), action: #selector(menuRename), keyEquivalent: "")
-        rename.target = self
-        menu.addItem(rename)
+
+        if isSingle {
+            let rename = NSMenuItem(title: String(localized: "Rename…"), action: #selector(menuRename), keyEquivalent: "")
+            rename.target = self
+            menu.addItem(rename)
+        }
         let copyPath = NSMenuItem(title: String(localized: "Copy Path"), action: #selector(menuCopyPath), keyEquivalent: "")
         copyPath.target = self
         menu.addItem(copyPath)
         menu.addItem(.separator())
-        let deleteTitle = targets.count == 1 ? String(localized: "Delete…") : String(localized: "Delete \(targets.count) Items…")
+
+        let deleteTitle = isSingle ? String(localized: "Delete…") : String(localized: "Delete \(targets.count) Items…")
         let delete = NSMenuItem(title: deleteTitle, action: #selector(menuDelete), keyEquivalent: "")
         delete.target = self
         menu.addItem(delete)
         return menu
+    }
+
+    private func appendDirectoryMenuItems(to menu: NSMenu) {
+        let newFolder = NSMenuItem(title: String(localized: "New Folder…"), action: #selector(menuNewFolder), keyEquivalent: "")
+        newFolder.target = self
+        menu.addItem(newFolder)
+        if !isLocal {
+            let upload = NSMenuItem(title: String(localized: "Upload Files…"), action: #selector(menuUpload), keyEquivalent: "")
+            upload.target = self
+            menu.addItem(upload)
+        }
+        let refresh = NSMenuItem(title: String(localized: "Refresh"), action: #selector(menuRefresh), keyEquivalent: "")
+        refresh.target = self
+        menu.addItem(refresh)
+    }
+
+    private func parentDirectoryPath() -> String {
+        let parent = (browserPath as NSString).deletingLastPathComponent
+        return parent.isEmpty ? "/" : parent
     }
 
     private func targetEntriesForMenu() -> [FileEntry] {
@@ -1925,6 +1996,10 @@ private final class FilePaneTableViewController: NSViewController, NSTableViewDa
     @objc private func menuOpen() {
         guard let item = entry(forRow: menuRowTarget) else { return }
         onActivate?(false, item, item.path)
+    }
+
+    @objc private func menuOpenParent() {
+        onActivate?(true, nil, parentDirectoryPath())
     }
 
     @objc private func menuCopyToPeer() {
@@ -1939,8 +2014,17 @@ private final class FilePaneTableViewController: NSViewController, NSTableViewDa
     }
 
     @objc private func menuCopyPath() {
-        guard let item = entry(forRow: menuRowTarget) else { return }
-        Dialogs.sendPasteboard(str: item.path)
+        let targets = targetEntriesForMenu()
+        guard !targets.isEmpty else { return }
+        Dialogs.sendPasteboard(str: targets.map(\.path).joined(separator: "\n"))
+    }
+
+    @objc private func menuCopyParentPath() {
+        Dialogs.sendPasteboard(str: parentDirectoryPath())
+    }
+
+    @objc private func menuCopyCurrentPath() {
+        Dialogs.sendPasteboard(str: browserPath)
     }
 
     @objc private func menuDelete() {
@@ -1951,6 +2035,10 @@ private final class FilePaneTableViewController: NSViewController, NSTableViewDa
 
     @objc private func menuNewFolder() {
         onNewFolder?()
+    }
+
+    @objc private func menuUpload() {
+        onUpload?()
     }
 
     @objc private func menuRefresh() {
