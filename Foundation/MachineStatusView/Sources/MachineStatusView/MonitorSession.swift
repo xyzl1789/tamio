@@ -138,6 +138,9 @@ public final class MonitorSession: ObservableObject, Identifiable, Equatable {
     /// instead of firing separate publishes for status, history, and timestamp.
     public private(set) var history = MonitorHistory()
     @Published public private(set) var lastUpdate: Date?
+    /// True once SSH has authenticated repeatedly without returning usable
+    /// shell metrics (for example SFTP-only or restricted-shell hosts).
+    @Published public private(set) var metricsUnavailable = false
     public private(set) var isRefreshing = false
 
     private var shell: NSRemoteShell?
@@ -363,11 +366,13 @@ public final class MonitorSession: ObservableObject, Identifiable, Equatable {
             var retryDelay = 0
             switch round {
             case .cancelled:
+                if metricsUnavailable { metricsUnavailable = false }
                 phase = .closed
                 return
             case let .failed(message):
                 hasWarmShell = false
                 failures += 1
+                if metricsUnavailable { metricsUnavailable = false }
                 let failed = Phase.failed(message)
                 if phase != failed { phase = failed }
                 retryDelay = min(30, 5 * failures)
@@ -378,11 +383,15 @@ public final class MonitorSession: ObservableObject, Identifiable, Equatable {
                 if opened, !background, recordsConnection { recordConnection(banner: banner) }
                 if read {
                     emptyRounds = 0
+                    if metricsUnavailable { metricsUnavailable = false }
                     let now = Date()
                     history.record(status, at: now)
                     lastUpdate = now
                 } else {
                     emptyRounds += 1
+                    if emptyRounds >= 2, !status.hasData, !metricsUnavailable {
+                        metricsUnavailable = true
+                    }
                     retryDelay = emptyRounds == 1 ? 1 : min(30, 5 * (emptyRounds - 1))
                 }
             }

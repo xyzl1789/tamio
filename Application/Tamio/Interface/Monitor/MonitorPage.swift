@@ -203,6 +203,21 @@ final class MonitorPageViewController: NSViewController {
                 self?.renderContent()
             }
             .store(in: &cancellables)
+        session.$metricsUnavailable
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.updateHeader()
+                self?.renderContent()
+            }
+            .store(in: &cancellables)
+        SFTPStatusCenter.shared.$connectedMachineIDs
+            .map { [machineID = session.machine.id] in $0.contains(machineID) }
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.updateHeader()
+            }
+            .store(in: &cancellables)
         session.$lastUpdate
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
@@ -226,21 +241,40 @@ final class MonitorPageViewController: NSViewController {
         titleLabel.stringValue = (session.machine.countryFlag.map { "\($0) " } ?? "") + name
 
         let isLive = session.phase == .connected && session.status.hasData
-        let color: NSColor = switch session.phase {
-        case .connected: isLive ? RXNativeColor.success : RXNativeColor.warning
-        case .connecting: RXNativeColor.warning
-        case .failed, .closed: RXNativeColor.danger
+        let sftpConnected = SFTPStatusCenter.shared.isConnected(session.machine.id)
+        let color: NSColor
+        let label: String
+        var tip: String?
+        if isLive {
+            color = RXNativeColor.success
+            label = String(localized: "Live · \(session.refreshInterval)s")
+        } else if sftpConnected {
+            color = RXNativeColor.success
+            label = String(localized: "SFTP connected")
+        } else {
+            switch session.phase {
+            case .connected where session.metricsUnavailable:
+                color = RXNativeColor.success
+                label = String(localized: "Connected · No metrics")
+                tip = String(localized: "SSH connected, but shell metrics are unavailable on this host.")
+            case .connected, .connecting:
+                color = RXNativeColor.warning
+                label = String(localized: "Connecting…")
+            case .failed:
+                color = RXNativeColor.danger
+                label = String(localized: "Offline")
+            case .closed:
+                color = RXNativeColor.danger
+                label = String(localized: "Closed")
+            }
         }
-        let label: String = switch session.phase {
-        case .connected: isLive ? String(localized: "Live · \(session.refreshInterval)s") : String(localized: "Connecting…")
-        case .connecting: String(localized: "Connecting…")
-        case .failed: String(localized: "Offline")
-        case .closed: String(localized: "Closed")
+        view.effectiveAppearance.performAsCurrentDrawingAppearance {
+            liveDot.layer?.backgroundColor = color.cgColor
+            liveBadge.layer?.backgroundColor = color.withAlphaComponent(0.13).cgColor
         }
-        liveDot.layer?.backgroundColor = color.cgColor
         liveText.textColor = color
         liveText.stringValue = label
-        liveBadge.layer?.backgroundColor = color.withAlphaComponent(0.13).cgColor
+        liveBadge.toolTip = tip
     }
 
     private func refreshFactsHost() {

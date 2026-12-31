@@ -872,8 +872,16 @@ private final class MacHomeKineticFleetStripView: NSView {
         if ids != boundSessionIDs {
             boundSessionIDs = ids
             cancellables.removeAll()
+            SFTPStatusCenter.shared.$connectedMachineIDs
+                .receive(on: RunLoop.main)
+                .sink { [weak self] _ in self?.refreshMetrics() }
+                .store(in: &cancellables)
             for session in sessions {
                 session.$phase
+                    .receive(on: RunLoop.main)
+                    .sink { [weak self] _ in self?.refreshMetrics() }
+                    .store(in: &cancellables)
+                session.$metricsUnavailable
                     .receive(on: RunLoop.main)
                     .sink { [weak self] _ in self?.refreshMetrics() }
                     .store(in: &cancellables)
@@ -906,12 +914,28 @@ private final class MacHomeKineticFleetStripView: NSView {
 
     private func refreshMetrics() {
         let total = max(1, lastMachines.count)
-        let online = lastSessions.filter { $0.phase == .connected && $0.status.hasData }.count
-        let offline = lastSessions.filter {
-            if case .failed = $0.phase { return true }
+        let sftpConnected = SFTPStatusCenter.shared.connectedMachineIDs
+        let online = lastMachines.filter { machine in
+            if sftpConnected.contains(machine.id) { return true }
+            guard let session = lastSessions.first(where: { $0.machine.id == machine.id }) else { return false }
+            return session.phase == .connected && (session.status.hasData || session.metricsUnavailable)
+        }.count
+        let offline = lastSessions.filter { session in
+            if sftpConnected.contains(session.machine.id) { return false }
+            if case .failed = session.phase { return true }
             return false
         }.count
-        let connecting = max(0, lastSessions.count - online - offline)
+        let connecting = lastSessions.filter { session in
+            if sftpConnected.contains(session.machine.id) { return false }
+            switch session.phase {
+            case .connecting:
+                return true
+            case .connected:
+                return !session.status.hasData && !session.metricsUnavailable
+            case .failed, .closed:
+                return false
+            }
+        }.count
 
         onlineFrac = CGFloat(online) / CGFloat(total)
         connFrac = CGFloat(connecting) / CGFloat(total)
@@ -1580,13 +1604,29 @@ private final class HomeListTableViewController: NSViewController, NSTableViewDa
             sessionCancellables.removeValue(forKey: key)
         }
         for machine in machines {
-            guard sessionCancellables[machine.id] == nil,
-                  let session = LiveStatusCenter.shared.session(for: machine.id)
-            else { continue }
-            sessionCancellables[machine.id] = session.$lastUpdate
+            guard sessionCancellables[machine.id] == nil else { continue }
+            let id = machine.id
+            let sftpChange = SFTPStatusCenter.shared.$connectedMachineIDs
+                .map { $0.contains(id) }
+                .removeDuplicates()
+                .map { _ in () }
+                .eraseToAnyPublisher()
+            let combined: AnyPublisher<Void, Never>
+            if let session = LiveStatusCenter.shared.session(for: id) {
+                combined = Publishers.Merge4(
+                    session.$lastUpdate.map { _ in () },
+                    session.$phase.map { _ in () },
+                    session.$metricsUnavailable.map { _ in () },
+                    sftpChange
+                )
+                .eraseToAnyPublisher()
+            } else {
+                combined = sftpChange
+            }
+            sessionCancellables[id] = combined
                 .receive(on: RunLoop.main)
                 .sink { [weak self] _ in
-                    self?.refreshRow(for: machine.id)
+                    self?.refreshRow(for: id)
                 }
         }
     }
@@ -2167,8 +2207,35 @@ private final class HomeListRowCellView: NSTableCellView {
             metricsContainer.isHidden = true
             statusContainer.isHidden = false
 
-            if let session {
+            let sftpConnected = SFTPStatusCenter.shared.isConnected(machine.id)
+            statusContainer.toolTip = nil
+            if sftpConnected {
+                effectiveAppearance.performAsCurrentDrawingAppearance {
+                    rail.layer?.backgroundColor = RXNativeColor.success.withAlphaComponent(0.9).cgColor
+                }
+                updatePulse(false, color: RXNativeColor.success)
+                statusSpinner.stopAnimation(nil)
+                statusSpinner.isHidden = true
+                statusIcon.isHidden = false
+                statusIcon.image = NSImage(systemSymbolName: "folder.fill", accessibilityDescription: nil)
+                statusIcon.contentTintColor = RXNativeColor.success
+                statusLabel.stringValue = String(localized: "SFTP connected")
+                editButton.isHidden = true
+            } else if let session {
                 switch session.phase {
+                case .connected where session.metricsUnavailable:
+                    effectiveAppearance.performAsCurrentDrawingAppearance {
+                        rail.layer?.backgroundColor = RXNativeColor.success.withAlphaComponent(0.9).cgColor
+                    }
+                    updatePulse(false, color: RXNativeColor.success)
+                    statusSpinner.stopAnimation(nil)
+                    statusSpinner.isHidden = true
+                    statusIcon.isHidden = false
+                    statusIcon.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil)
+                    statusIcon.contentTintColor = RXNativeColor.success
+                    statusLabel.stringValue = String(localized: "Connected · No metrics")
+                    statusContainer.toolTip = String(localized: "SSH connected, but shell metrics are unavailable on this host.")
+                    editButton.isHidden = true
                 case .connected, .connecting:
                     effectiveAppearance.performAsCurrentDrawingAppearance {
                         rail.layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(0.85).cgColor
@@ -3095,7 +3162,25 @@ private final class HomeServerCardItem: NSCollectionViewItem {
             cardView.layer?.add(slide, forKey: "entrance")
         }
 
-        sessionCancellable = session?.$lastUpdate
+        let machineID = machine.id
+        let sftpChange = SFTPStatusCenter.shared.$connectedMachineIDs
+            .map { $0.contains(machineID) }
+            .removeDuplicates()
+            .map { _ in () }
+            .eraseToAnyPublisher()
+        let combined: AnyPublisher<Void, Never>
+        if let session {
+            combined = Publishers.Merge4(
+                session.$lastUpdate.map { _ in () },
+                session.$phase.map { _ in () },
+                session.$metricsUnavailable.map { _ in () },
+                sftpChange
+            )
+            .eraseToAnyPublisher()
+        } else {
+            combined = sftpChange
+        }
+        sessionCancellable = combined
             .receive(on: RunLoop.main)
             .sink { [weak self, weak session] _ in
                 self?.render(session: session, resetMetrics: false)
@@ -3319,8 +3404,27 @@ private final class HomeServerCardItem: NSCollectionViewItem {
             loadBadge.isHidden = true
             sparkline.stopPulse()
 
-            if let session {
+            let sftpConnected = SFTPStatusCenter.shared.isConnected(machine.id)
+            stateRow.toolTip = nil
+            if sftpConnected {
+                updateStatusPulse(false, color: RXNativeColor.success)
+                view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    rail.layer?.backgroundColor = RXNativeColor.success.withAlphaComponent(0.9).cgColor
+                }
+                stateIcon.image = NSImage(systemSymbolName: "folder.fill", accessibilityDescription: nil)
+                stateIcon.contentTintColor = RXNativeColor.success
+                stateLabel.stringValue = String(localized: "SFTP connected")
+            } else if let session {
                 switch session.phase {
+                case .connected where session.metricsUnavailable:
+                    updateStatusPulse(false, color: RXNativeColor.success)
+                    view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                        rail.layer?.backgroundColor = RXNativeColor.success.withAlphaComponent(0.9).cgColor
+                    }
+                    stateIcon.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil)
+                    stateIcon.contentTintColor = RXNativeColor.success
+                    stateLabel.stringValue = String(localized: "Connected · No metrics")
+                    stateRow.toolTip = String(localized: "SSH connected, but shell metrics are unavailable on this host.")
                 case .connected, .connecting:
                     updateStatusPulse(!isCompact, color: .systemOrange)
                     view.effectiveAppearance.performAsCurrentDrawingAppearance {

@@ -272,10 +272,15 @@ public final class LocalBrowser: FileBrowser {
 @MainActor
 public final class RemoteBrowser: FileBrowser {
     public let server: RDMachine
-    @Published public private(set) var connected = false
+    @Published public private(set) var connected = false {
+        didSet {
+            SFTPStatusCenter.shared.setConnected(connected, owner: sftpOwnerID, machine: server.id)
+        }
+    }
     @Published public private(set) var connecting = false
     @Published public private(set) var isSudoActive = false
 
+    private let sftpOwnerID = UUID()
     private nonisolated(unsafe) let shell: NSRemoteShell
     private let identity: RDIdentity?
     /// Held strictly in memory for the current elevated SFTP session, never persisted.
@@ -342,6 +347,7 @@ public final class RemoteBrowser: FileBrowser {
     override public var machine: RDMachine? { server }
 
     deinit {
+        SFTPStatusCenter.unregisterFromDeinit(owner: sftpOwnerID)
         let shell = shell
         let queue = workQueue
         queue.async {
