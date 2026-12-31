@@ -15059,6 +15059,40 @@
         }
       }
     },
+    "Comma-separated keyword:#RRGGBB pairs merged into the active theme palette.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comma-separated keyword:#RRGGBB pairs merged into the active theme palette."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カンマ区切りの keyword:#RRGGBB ペアをテーマのパレットに追加します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "쉼표로 구분된 keyword:#RRGGBB 쌍을 현재 테마 팔레트에 병합합니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以逗号分隔的 keyword:#RRGGBB 规则，合并到当前主题色板。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以逗號分隔的 keyword:#RRGGBB 規則，合併到目前主題色票。"
+          }
+        }
+      }
+    },
     "Command": {
       "localizations": {
         "en": {
@@ -20313,6 +20347,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "自訂伺服器排序與隱藏離線節點"
+          }
+        }
+      }
+    },
+    "Custom highlight keywords": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom highlight keywords"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カスタムハイライトキーワード"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사용자 지정 강조 키워드"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义高亮关键词"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自訂醒目提示關鍵字"
           }
         }
       }
@@ -66376,6 +66444,40 @@
         }
       }
     },
+    "Terminal syntax highlighting": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminal syntax highlighting"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナル構文ハイライト"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "터미널 구문 강조"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "终端语法高亮"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終端機語法醒目提示"
+          }
+        }
+      }
+    },
     "Termius (JSON)": {
       "localizations": {
         "en": {
@@ -68294,6 +68396,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "主題聯動終端機語法醒目提示"
+          }
+        }
+      }
+    },
+    "Theme-aware ANSI coloring for logs, IPs, paths, and exceptions outside full-screen TUI apps. Toggleable per session from the right-click menu.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theme-aware ANSI coloring for logs, IPs, paths, and exceptions outside full-screen TUI apps. Toggleable per session from the right-click menu."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全画面 TUI アプリ以外で、ログ、IP、パス、例外にテーマに合わせた ANSI カラーを適用します。右クリックメニューからセッションごとに切り替えられます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "전체 화면 TUI 앱 외부에서 로그, IP, 경로, 예외에 테마에 맞춘 ANSI 색상을 적용합니다. 우클릭 메뉴에서 세션별로 전환할 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在全屏 TUI 应用之外为日志、IP、路径和异常应用跟随主题的 ANSI 着色。可在右键菜单中按会话单独开关。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在全螢幕 TUI 應用程式之外為日誌、IP、路徑和例外套用跟隨主題的 ANSI 著色。可在右鍵選單中依工作階段單獨開關。"
           }
         }
       }

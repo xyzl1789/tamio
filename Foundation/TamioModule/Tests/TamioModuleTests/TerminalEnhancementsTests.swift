@@ -88,6 +88,76 @@ final class TerminalEnhancementsTests: XCTestCase {
         XCTAssertTrue(out.contains("\u{1B}[1;38;2;255;0;170mOOMKill\u{1B}[0m"))
     }
 
+    func testSyntaxHighlighterHandlesCompoundAndNonColorSGRWithoutSticking() {
+        let hl = TerminalSyntaxHighlighter()
+        let sequences = [
+            "\u{1B}[01;32mprompt\u{1B}[0;39m\n",
+            "\u{1B}[31mpart\u{1B}[39;49m\n",
+            "\u{1B}[1mbold header\n",
+            "\u{1B}[22mnormal\n",
+            "\u{1B}[24mnot underlined\n",
+            "\u{1B}[27mnot reversed\n",
+        ]
+        for seq in sequences {
+            _ = hl.process(seq, palette: .defaultDark)
+            let debugLine = "2026-12-30 13:47:25.004 [composite-task-vul: N/A] [DEBUG] c.w.c.t.d.E.selectList - ==> Parameters: 20220621_vul(String)\n"
+            let debugOut = hl.process(debugLine, palette: .defaultDark)
+            XCTAssertTrue(debugOut.contains("\u{1B}[38;2;165;105;189m2026-12-30 13:47:25.004\u{1B}[0m"), "Timestamp not highlighted after \(seq.debugDescription)")
+            XCTAssertTrue(debugOut.contains("\u{1B}[38;2;133;146;158mDEBUG\u{1B}[0m"), "DEBUG not highlighted after \(seq.debugDescription)")
+
+            let infoLine = "2026-12-30 13:47:25.005 [composite-task-vul: N/A] [INFO] com.wz.cm.task.utils.VulToolTime - 是否为空:false,数量:1\n"
+            let infoOut = hl.process(infoLine, palette: .defaultDark)
+            XCTAssertTrue(infoOut.contains("\u{1B}[38;2;93;173;226mINFO\u{1B}[0m"), "INFO not highlighted after \(seq.debugDescription)")
+        }
+    }
+
+    func testSyntaxHighlighterExtendedColorSubparamsDoNotTriggerFalseReset() {
+        let hl = TerminalSyntaxHighlighter()
+        // RGB values 0, 39, 49 must NOT be misinterpreted as SGR reset / default fg / default bg.
+        _ = hl.process("\u{1B}[38;2;0;39;49mcolored start\n", palette: .dracula)
+        XCTAssertEqual(hl.process("ERROR still colored\n", palette: .dracula), "ERROR still colored\n")
+        _ = hl.process("\u{1B}[39m\n", palette: .dracula)
+        XCTAssertTrue(hl.process("ERROR after fg reset\n", palette: .dracula).contains("\u{1B}[1;38;2;255;85;85mERROR\u{1B}[0m"))
+
+        // Same check for background truecolor and 256-color index 0.
+        _ = hl.process("\u{1B}[48;2;49;0;39mbg block\n", palette: .dracula)
+        XCTAssertEqual(hl.process("INFO inside bg\n", palette: .dracula), "INFO inside bg\n")
+        _ = hl.process("\u{1B}[49m\n", palette: .dracula)
+        XCTAssertTrue(hl.process("INFO after bg reset\n", palette: .dracula).contains("\u{1B}[38;2;139;233;253mINFO\u{1B}[0m"))
+
+        _ = hl.process("\u{1B}[38;5;0mindexed 0\n", palette: .dracula)
+        XCTAssertEqual(hl.process("WARN inside 256\n", palette: .dracula), "WARN inside 256\n")
+        _ = hl.process("\u{1B}[0m\n", palette: .dracula)
+        XCTAssertTrue(hl.process("WARN after reset\n", palette: .dracula).contains("\u{1B}[1;38;2;255;184;108mWARN\u{1B}[0m"))
+    }
+
+    func testSyntaxHighlighterAllowsNonColorCSISequencesOnLine() {
+        let hl = TerminalSyntaxHighlighter()
+        let line = "\u{1B}[?2004l\u{1B}[0m2026-12-30 13:47:25.005 [INFO] service ready\u{1B}[K\n"
+        let out = hl.process(line, palette: .dracula)
+        XCTAssertTrue(out.contains("\u{1B}[38;2;189;147;249m2026-12-30 13:47:25.005\u{1B}[0m"))
+        XCTAssertTrue(out.contains("\u{1B}[38;2;139;233;253mINFO\u{1B}[0m"))
+        XCTAssertTrue(out.hasPrefix("\u{1B}[?2004l\u{1B}[0m"))
+        XCTAssertTrue(out.hasSuffix("\u{1B}[K\n"))
+    }
+
+    func testSyntaxHighlighterBuffersSplitLogLineWithoutStallingPrompts() {
+        let hl = TerminalSyntaxHighlighter()
+        // Interactive prompts flush immediately without waiting for newline.
+        XCTAssertEqual(hl.process("user@host:~$ ", palette: .dracula), "user@host:~$ ")
+        XCTAssertEqual(hl.process("root@prod:/var# ", palette: .dracula), "root@prod:/var# ")
+        XCTAssertEqual(hl.process("Enter password: ", palette: .dracula), "Enter password: ")
+
+        // Split log line across two SSH chunks gets buffered and highlighted as a whole line.
+        let part1 = "2026-12-30 13:47:25.004 [composite-task-vul: N/A] [DEBUG] c.w.c.t.d.E.selectList"
+        let part2 = " - ==> Parameters: 20220621_vul(String)\n"
+        XCTAssertEqual(hl.process(part1, palette: .defaultDark), "")
+        let combined = hl.process(part2, palette: .defaultDark)
+        XCTAssertTrue(combined.contains("\u{1B}[38;2;165;105;189m2026-12-30 13:47:25.004\u{1B}[0m"))
+        XCTAssertTrue(combined.contains("\u{1B}[38;2;133;146;158mDEBUG\u{1B}[0m"))
+        XCTAssertTrue(combined.hasSuffix(" - ==> Parameters: 20220621_vul(String)\n"))
+    }
+
     // MARK: - #15 Zmodem Protocol Engine (CRC + rz/sz round-trips)
 
     func testZmodemStandardHexHeadersMatchLrzsz() {
