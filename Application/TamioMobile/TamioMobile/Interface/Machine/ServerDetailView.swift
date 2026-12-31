@@ -2193,7 +2193,7 @@ private final class MobileAgentsViewController: UIViewController {
             let installedDescriptors = statuses.filter(\.isInstalled).map(\.descriptor)
             if !installedDescriptors.isEmpty {
                 checkingLatest = true
-                rebuildSections(animated: false)
+                rebuildUI()
                 let fetched = await ServerAgentLatestVersionChecker.fetchAll(for: installedDescriptors)
                 latestVersions.merge(fetched) { _, new in new }
                 checkingLatest = false
@@ -2228,6 +2228,8 @@ private final class MobileAgentsViewController: UIViewController {
                 : String(localized: "Waiting for SSH connection…")
         } else if totalInstalled == 0 {
             summaryLabel.text = String(localized: "No agents installed")
+        } else if checkingLatest {
+            summaryLabel.text = String(localized: "\(totalInstalled) installed · Checking updates…")
         } else if updatesCount > 0 {
             summaryLabel.text = String(localized: "\(totalInstalled) installed · \(updatesCount) update available")
         } else {
@@ -2433,13 +2435,13 @@ private final class MobileAgentsViewController: UIViewController {
             statuses: statuses,
             initialFilter: filter,
             operationFor: { [weak self] id in self?.operations[id] },
-            onStartOperation: { [weak self] status in
+            onStartOperation: { [weak self] status, command in
                 self?.startOperation(
                     id: status.id,
                     kind: .install,
                     title: String(localized: "Installing \(status.descriptor.name)"),
                     iconAsset: status.descriptor.iconAsset,
-                    command: status.descriptor.installCommand ?? ""
+                    command: command
                 )
             },
             onOpenLog: { [weak self] op in
@@ -2632,7 +2634,7 @@ private final class MobileAgentCatalogSheetController: UIViewController, UISearc
     private var filter: MobileAgentFilter
     private var searchQuery = ""
     private let operationFor: (String) -> MobileAgentOperation?
-    private let onStartOperation: (ServerAgentStatus) -> Void
+    private let onStartOperation: (ServerAgentStatus, String) -> Void
     private let onOpenLog: (MobileAgentOperation) -> Void
 
     private let scrollView = UIScrollView()
@@ -2648,7 +2650,7 @@ private final class MobileAgentCatalogSheetController: UIViewController, UISearc
         statuses: [ServerAgentStatus],
         initialFilter: MobileAgentFilter,
         operationFor: @escaping (String) -> MobileAgentOperation?,
-        onStartOperation: @escaping (ServerAgentStatus) -> Void,
+        onStartOperation: @escaping (ServerAgentStatus, String) -> Void,
         onOpenLog: @escaping (MobileAgentOperation) -> Void
     ) {
         self.machineID = machineID
@@ -2821,15 +2823,37 @@ private final class MobileAgentCatalogSheetController: UIViewController, UISearc
 
     private func handleInstall(_ status: ServerAgentStatus) {
         let desc = status.descriptor
+        if desc.installOptions.count > 1 {
+            let sheet = UIAlertController(
+                title: String(localized: "Choose Install Method"),
+                message: desc.name,
+                preferredStyle: .actionSheet
+            )
+            for opt in desc.installOptions {
+                sheet.addAction(UIAlertAction(title: opt.label, style: .default) { [weak self] _ in
+                    self?.executeInstall(status: status, command: opt.command, isInteractive: opt.isInteractive, note: opt.note ?? desc.installNote)
+                })
+            }
+            sheet.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+            if let pop = sheet.popoverPresentationController {
+                pop.sourceView = rowViews[status.id] ?? view
+                pop.sourceRect = (rowViews[status.id] ?? view).bounds
+            }
+            present(sheet, animated: true)
+            return
+        }
         guard let cmd = desc.installCommand else {
             UIApplication.shared.open(desc.docsURL)
             return
         }
-        let machine = TamioStore.shared.machineGroup[machineID]
-        if desc.isInteractive {
+        executeInstall(status: status, command: cmd, isInteractive: desc.isInteractive, note: desc.installNote)
+    }
+
+    private func executeInstall(status: ServerAgentStatus, command cmd: String, isInteractive: Bool, note: String?) {
+        if isInteractive {
             let alert = UIAlertController(
                 title: String(localized: "Interactive Setup Required"),
-                message: (desc.installNote ?? String(localized: "This installer prompts for configuration values in a terminal.")) + "\n\n\(cmd)",
+                message: (note ?? String(localized: "This installer prompts for configuration values in a terminal.")) + "\n\n\(cmd)",
                 preferredStyle: .alert
             )
             alert.addAction(UIAlertAction(title: String(localized: "Open in Terminal"), style: .default) { [weak self] _ in
@@ -2846,7 +2870,7 @@ private final class MobileAgentCatalogSheetController: UIViewController, UISearc
             return
         }
 
-        onStartOperation(status)
+        onStartOperation(status, cmd)
     }
 }
 
@@ -3485,18 +3509,20 @@ private final class NativeAgentRowView: UIView, UIGestureRecognizerDelegate {
         textCol.spacing = 2.5
 
         if status.isInstalled {
-            var segments: [(text: String, color: UIColor, mono: Bool, bold: Bool)] = []
+            var segments: [(text: String, color: UIColor, mono: Bool, weight: UIFont.Weight)] = []
             if let ver = status.version {
                 let curText = ver.hasPrefix("v") ? ver : "v\(ver)"
-                segments.append((curText, .secondaryLabel, true, false))
+                segments.append((curText, .secondaryLabel, true, .regular))
             }
-            if let latest = status.latestVersion {
+            if status.hasUpdate, let latest = status.latestVersion {
                 let latText = latest.hasPrefix("v") ? latest : "v\(latest)"
-                segments.append((String(localized: "Latest \(latText)"), status.hasUpdate ? RXNativeColor.accent : .secondaryLabel, true, status.hasUpdate))
+                segments.append((String(localized: "Latest \(latText)"), RXNativeColor.accent, true, .semibold))
+            } else if status.isUpToDate {
+                segments.append((String(localized: "Up to date"), .systemGreen, false, .medium))
             } else if checkingLatest && status.descriptor.latestSource != nil {
-                segments.append((String(localized: "Checking latest…"), .tertiaryLabel, false, false))
+                segments.append((String(localized: "Checking latest…"), .tertiaryLabel, false, .regular))
             } else {
-                segments.append((String(localized: "Latest unknown"), .tertiaryLabel, false, false))
+                segments.append((String(localized: "Latest unknown"), .tertiaryLabel, false, .regular))
             }
             if !segments.isEmpty {
                 let metaLbl = UILabel()
@@ -3510,8 +3536,8 @@ private final class NativeAgentRowView: UIView, UIGestureRecognizerDelegate {
                     }
                     attr.append(NSAttributedString(string: seg.text, attributes: [
                         .font: seg.mono
-                            ? UIFont.monospacedSystemFont(ofSize: 12, weight: seg.bold ? .semibold : .regular)
-                            : UIFont.systemFont(ofSize: 12, weight: .regular),
+                            ? UIFont.monospacedSystemFont(ofSize: 12, weight: seg.weight)
+                            : UIFont.systemFont(ofSize: 12, weight: seg.weight),
                         .foregroundColor: seg.color,
                     ]))
                 }
@@ -3576,9 +3602,17 @@ private final class NativeAgentRowView: UIView, UIGestureRecognizerDelegate {
         let useProminentGlass: Bool
         let actionEnabled: Bool
         if status.isInstalled {
-            if status.updateCommand != nil {
+            if status.hasUpdate, status.updateCommand != nil {
                 actionTitle = String(localized: "Update")
-                useProminentGlass = status.hasUpdate
+                useProminentGlass = true
+                actionEnabled = true
+            } else if status.isUpToDate {
+                actionTitle = String(localized: "Up to date")
+                useProminentGlass = false
+                actionEnabled = false
+            } else if status.updateCommand != nil {
+                actionTitle = String(localized: "Update")
+                useProminentGlass = false
                 actionEnabled = true
             } else {
                 actionTitle = String(localized: "Installed")
@@ -3603,7 +3637,7 @@ private final class NativeAgentRowView: UIView, UIGestureRecognizerDelegate {
         }
         actionCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var out = incoming
-            out.font = .systemFont(ofSize: 13, weight: .semibold)
+            out.font = .systemFont(ofSize: 12.5, weight: .semibold)
             return out
         }
         let btn = UIButton(configuration: actionCfg)
@@ -3611,11 +3645,11 @@ private final class NativeAgentRowView: UIView, UIGestureRecognizerDelegate {
         btn.setContentHuggingPriority(.required, for: .horizontal)
         btn.setContentCompressionResistancePriority(.required, for: .horizontal)
         btn.translatesAutoresizingMaskIntoConstraints = false
-        let preferredWidth = btn.widthAnchor.constraint(equalToConstant: 66)
+        let preferredWidth = btn.widthAnchor.constraint(equalToConstant: 76)
         preferredWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
             preferredWidth,
-            btn.widthAnchor.constraint(greaterThanOrEqualToConstant: 66),
+            btn.widthAnchor.constraint(greaterThanOrEqualToConstant: 76),
             btn.heightAnchor.constraint(equalToConstant: 30),
         ])
         btn.addAction(UIAction { [weak self] _ in
@@ -3628,7 +3662,7 @@ private final class NativeAgentRowView: UIView, UIGestureRecognizerDelegate {
         ringSlot.translatesAutoresizingMaskIntoConstraints = false
         ringSlot.addSubview(ringView)
         NSLayoutConstraint.activate([
-            ringSlot.widthAnchor.constraint(equalToConstant: 66),
+            ringSlot.widthAnchor.constraint(equalToConstant: 76),
             ringSlot.heightAnchor.constraint(equalToConstant: 30),
             ringView.centerXAnchor.constraint(equalTo: ringSlot.centerXAnchor),
             ringView.centerYAnchor.constraint(equalTo: ringSlot.centerYAnchor),

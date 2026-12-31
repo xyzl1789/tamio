@@ -82,6 +82,115 @@ final class ServerAgentCatalogTests: XCTestCase {
         let cmd = ServerAgentProbe.command()
         XCTAssertFalse(cmd.contains("ps -axo"))
         XCTAssertFalse(cmd.contains("systemctl"))
+        XCTAssertTrue(cmd.contains("/opt/nezha/agent/nezha-agent"))
+        XCTAssertTrue(cmd.contains("/opt/komari/agent"))
+        XCTAssertTrue(cmd.contains("/opt/beszel-agent/beszel-agent"))
+        XCTAssertTrue(cmd.contains("/opt/homebrew/bin/node_exporter"))
+        XCTAssertTrue(cmd.contains("prometheus-node-exporter"))
+        XCTAssertTrue(cmd.contains("tamio_check_mac_app"))
+        XCTAssertTrue(cmd.contains("tamio_check_linux_dir"))
+        XCTAssertTrue(cmd.contains("zoocodeorganization.zoo-code*"))
+        XCTAssertTrue(cmd.contains("docker ps -a"))
+        XCTAssertTrue(cmd.contains("podman ps -a"))
+        XCTAssertTrue(cmd.contains("nonomatch"))
+    }
+
+    func testDesktopAppBundleParsingPrecedenceAndFxFilter() {
+        let sample = """
+        TAMIO_AGENT\tAPP\tantigravity\t/Applications/Antigravity.app\t2.43.1
+        TAMIO_AGENT\tAPP\tmagpie\t/Applications/magpie.app\t0.1.8096
+        TAMIO_AGENT\tAPP\tcodex-cli\t/Applications/ChatGPT.app\t26.1209.22210
+        TAMIO_AGENT\tBIN\tcodex-cli\t/opt/homebrew/bin/codex\t/opt/homebrew/lib/node_modules/@openai/codex/bin/codex\t0\t0.162.1
+        TAMIO_AGENT\tBIN\tfx\t/opt/homebrew/bin/fx\t/opt/homebrew/bin/fx\t0\t35.0.0
+        """
+        let statuses = ServerAgentProbe.parse(sample)
+        let byID = Dictionary(uniqueKeysWithValues: statuses.map { ($0.id, $0) })
+
+        XCTAssertEqual(byID.count, 128)
+        XCTAssertNotNil(byID["bob"])
+        XCTAssertNotNil(byID["flowdown"])
+        XCTAssertNotNil(byID["amp"])
+        XCTAssertNotNil(byID["proval"])
+        XCTAssertNotNil(byID["hindsight"])
+
+        let antigravity = byID["antigravity"]
+        XCTAssertEqual(antigravity?.isInstalled, true)
+        XCTAssertEqual(antigravity?.installMethod, .appBundle)
+        XCTAssertEqual(antigravity?.version, "2.43.1")
+        XCTAssertEqual(antigravity?.binaryPath, "/Applications/Antigravity.app")
+        XCTAssertNil(antigravity?.updateCommand)
+        XCTAssertNil(antigravity?.uninstallCommand)
+
+        let magpie = byID["magpie"]
+        XCTAssertEqual(magpie?.isInstalled, true)
+        XCTAssertEqual(magpie?.installMethod, .appBundle)
+        XCTAssertEqual(magpie?.version, "0.1.8096")
+        XCTAssertNil(magpie?.updateCommand)
+        XCTAssertNil(magpie?.uninstallCommand)
+
+        let codex = byID["codex-cli"]
+        XCTAssertEqual(codex?.installMethod, .npm)
+        XCTAssertEqual(codex?.version, "0.162.1")
+
+        XCTAssertEqual(byID["fx"]?.isInstalled, false)
+
+        let aiFx = ServerAgentProbe.parse("TAMIO_AGENT\tBIN\tfx\t/Users/dev/.local/bin/fx\t/Users/dev/.local/bin/fx\t1\t0.3.2")
+        XCTAssertEqual(aiFx.first(where: { $0.id == "fx" })?.isInstalled, true)
+    }
+
+    func testOpsAgentExtraPathsAndIsUpToDate() {
+        let sample = """
+        TAMIO_AGENT\tBIN\tkomari-agent\t/opt/komari/agent\t/opt/komari/agent\t1\tkomari-agent 1.2.3
+        TAMIO_AGENT\tBIN\tnezha-agent\t/opt/nezha/agent/nezha-agent\t/opt/nezha/agent/nezha-agent\t1\t1.9.0
+        TAMIO_AGENT\tBIN\tnode-exporter\t/usr/bin/prometheus-node-exporter\t/usr/bin/prometheus-node-exporter\t0\tnode_exporter, version 1.9.1
+        TAMIO_AGENT\tBIN\tproval\t/usr/local/bin/proval\t/usr/local/bin/proval\t0\t0.5.0
+        TAMIO_AGENT\tBIN\tportainer-agent\t\t\t\t
+        TAMIO_AGENT\tDOCKER\tbeszel_agent\tghcr.io/henrygd/beszel-agent:0.10.2
+        TAMIO_AGENT\tDOCKER\tportainer-agent\tportainer/agent:lts
+        """
+        let statuses = ServerAgentProbe.parse(sample)
+        let byID = Dictionary(uniqueKeysWithValues: statuses.map { ($0.id, $0) })
+
+        XCTAssertEqual(byID["node-exporter"]?.isInstalled, true)
+        XCTAssertEqual(byID["node-exporter"]?.installMethod, .script)
+        XCTAssertEqual(byID["node-exporter"]?.version, "1.9.1")
+        XCTAssertEqual(byID["beszel-agent"]?.isInstalled, true)
+        XCTAssertEqual(byID["beszel-agent"]?.installMethod, .docker)
+        XCTAssertEqual(byID["beszel-agent"]?.version, "0.10.2")
+        XCTAssertEqual(byID["nezha-agent"]?.isInstalled, true)
+        XCTAssertEqual(byID["nezha-agent"]?.installMethod, .script)
+        XCTAssertEqual(byID["proval"]?.isInstalled, true)
+
+        let komari = byID["komari-agent"]
+        XCTAssertEqual(komari?.isInstalled, true)
+        XCTAssertEqual(komari?.binaryPath, "/opt/komari/agent")
+        XCTAssertEqual(komari?.installMethod, .script)
+        XCTAssertEqual(komari?.offPath, true)
+        XCTAssertEqual(komari?.version, "1.2.3")
+        XCTAssertEqual(komari?.withLatestVersion("1.2.3").isUpToDate, true)
+        XCTAssertEqual(komari?.withLatestVersion("1.2.4").isUpToDate, false)
+        XCTAssertEqual(komari?.withLatestVersion("1.2.4").hasUpdate, true)
+
+        let portainer = byID["portainer-agent"]
+        XCTAssertEqual(portainer?.isInstalled, true)
+        XCTAssertEqual(portainer?.version, "lts")
+        XCTAssertEqual(portainer?.withLatestVersion("2.39.0").isUpToDate, false)
+        XCTAssertEqual(portainer?.withLatestVersion("2.39.0").hasUpdate, false)
+
+        let cmd = ServerAgentProbe.command()
+        XCTAssertTrue(cmd.contains("prometheus-node-exporter --version"))
+        XCTAssertFalse(cmd.contains("tamio_check node-exporter prometheus-node-exporter node_exporter"))
+
+        for opsID in ["node-exporter", "beszel-agent", "komari-agent", "nezha-agent", "portainer-agent", "proval"] {
+            let desc = byID[opsID]?.descriptor
+            XCTAssertGreaterThanOrEqual(desc?.installOptions.count ?? 0, 2, "\(opsID) should expose multiple install methods")
+            for opt in desc?.installOptions ?? [] {
+                XCTAssertFalse(opt.label.isEmpty)
+                XCTAssertFalse(opt.command.isEmpty)
+            }
+        }
+        let provalDocker = ServerAgentProbe.parse("TAMIO_AGENT\tDOCKER\tproval\tghcr.io/seoes/proval:latest")
+        XCTAssertEqual(provalDocker.first(where: { $0.id == "proval" })?.isInstalled, true)
     }
 
     func testCommandRunnerWrapParseStripANSIAndInteractiveFlags() {

@@ -30,6 +30,7 @@ public enum ServerAgentInstallMethod: String, Sendable, Equatable {
     case npm
     case homebrew
     case docker
+    case appBundle
     case script
     case unknown
 
@@ -39,6 +40,7 @@ public enum ServerAgentInstallMethod: String, Sendable, Equatable {
         case .npm: "npm"
         case .homebrew: "Homebrew"
         case .docker: "Docker"
+        case .appBundle: String(localized: "App")
         case .script: String(localized: "Installer")
         case .unknown: String(localized: "Binary")
         }
@@ -53,6 +55,50 @@ public enum ServerAgentLatestSource: Hashable, Sendable {
     case jsonVersion(URL)
 }
 
+public struct ServerAgentInstallOption: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let label: String
+    public let command: String
+    public let isInteractive: Bool
+    public let note: String?
+
+    public init(
+        id: String,
+        label: String,
+        command: String,
+        isInteractive: Bool = false,
+        note: String? = nil
+    ) {
+        self.id = id
+        self.label = label
+        self.command = command
+        self.isInteractive = isInteractive
+        self.note = note
+    }
+}
+
+public struct ServerAgentMacApp: Hashable, Sendable {
+    public let name: String
+    public let bundleID: String?
+
+    public init(_ name: String, bundleID: String? = nil) {
+        self.name = name
+        self.bundleID = bundleID
+    }
+}
+
+public struct ServerAgentLinuxApp: Hashable, Sendable {
+    public let dir: String
+    public let requiredFile: String?
+    public let forbiddenFile: String?
+
+    public init(_ dir: String, requiredFile: String? = nil, forbiddenFile: String? = nil) {
+        self.dir = dir
+        self.requiredFile = requiredFile
+        self.forbiddenFile = forbiddenFile
+    }
+}
+
 public struct ServerAgentDescriptor: Identifiable, Hashable, Sendable {
     public let id: String
     public let name: String
@@ -61,7 +107,17 @@ public struct ServerAgentDescriptor: Identifiable, Hashable, Sendable {
     /// Name of the 1-to-1 brand asset in MachineStatusView's AgentIcons.xcassets.
     public let iconAsset: String
     public let binaryNames: [String]
-    /// Substrings matched against Docker container name or image (for Docker ops agents).
+    /// Known non-PATH executable locations checked directly (e.g. `/opt/nezha/agent/nezha-agent`).
+    public let extraPaths: [String]
+    /// systemd unit name prefixes whose `ExecStart=` paths are inspected read-only (no `systemctl`).
+    public let systemdUnits: [String]
+    /// macOS `.app` bundle names (and optional CFBundleIdentifier) checked in `/Applications` and `~/Applications`.
+    public let macApps: [ServerAgentMacApp]
+    /// Linux desktop installation directories (with optional marker checks matching yetone/magpie).
+    public let linuxApps: [ServerAgentLinuxApp]
+    /// Shell glob patterns (using `$HOME`) matching installed IDE extensions or plugins.
+    public let extensionGlobs: [String]
+    /// Substrings matched against Docker/Podman container name or image (for container ops agents).
     public let dockerPatterns: [String]
     public let versionCommand: String?
     /// Optional read-only command run on the remote host (only when installed)
@@ -75,6 +131,8 @@ public struct ServerAgentDescriptor: Identifiable, Hashable, Sendable {
     public let latestSource: ServerAgentLatestSource?
     /// Nil for catalog-only agents (e.g. desktop/IDE apps or CLIs without a verified headless installer).
     public let installCommand: String?
+    /// Optional list of alternative installation methods (e.g. Docker, Podman, apt, Homebrew, script).
+    public let installOptions: [ServerAgentInstallOption]
     /// True when the official installer interactively prompts for values (e.g. dashboard host/secret)
     /// and therefore needs a real SSH PTY terminal instead of in-place exec.
     public let isInteractive: Bool
@@ -91,6 +149,11 @@ public struct ServerAgentDescriptor: Identifiable, Hashable, Sendable {
         summary: String,
         iconAsset: String,
         binaryNames: [String],
+        extraPaths: [String] = [],
+        systemdUnits: [String] = [],
+        macApps: [ServerAgentMacApp] = [],
+        linuxApps: [ServerAgentLinuxApp] = [],
+        extensionGlobs: [String] = [],
         dockerPatterns: [String] = [],
         versionCommand: String? = nil,
         remoteLatestCommand: String? = nil,
@@ -100,6 +163,7 @@ public struct ServerAgentDescriptor: Identifiable, Hashable, Sendable {
         dockerImage: String? = nil,
         latestSource: ServerAgentLatestSource? = nil,
         installCommand: String? = nil,
+        installOptions: [ServerAgentInstallOption] = [],
         isInteractive: Bool = false,
         selfUpdateCommand: String? = nil,
         selfPathMarkers: [String] = [],
@@ -113,6 +177,11 @@ public struct ServerAgentDescriptor: Identifiable, Hashable, Sendable {
         self.summary = summary
         self.iconAsset = iconAsset
         self.binaryNames = binaryNames
+        self.extraPaths = extraPaths
+        self.systemdUnits = systemdUnits
+        self.macApps = macApps
+        self.linuxApps = linuxApps
+        self.extensionGlobs = extensionGlobs
         self.dockerPatterns = dockerPatterns
         self.versionCommand = versionCommand
         self.remoteLatestCommand = remoteLatestCommand
@@ -122,6 +191,7 @@ public struct ServerAgentDescriptor: Identifiable, Hashable, Sendable {
         self.dockerImage = dockerImage
         self.latestSource = latestSource
         self.installCommand = installCommand
+        self.installOptions = installOptions
         self.isInteractive = isInteractive
         self.selfUpdateCommand = selfUpdateCommand
         self.selfPathMarkers = selfPathMarkers
@@ -192,6 +262,16 @@ public struct ServerAgentStatus: Identifiable, Equatable, Sendable {
         return ServerAgentVersion.isNewer(latestVersion, than: version)
     }
 
+    public var isUpToDate: Bool {
+        guard isInstalled,
+              let version,
+              let latestVersion,
+              ServerAgentVersion.extract(from: version) != nil,
+              ServerAgentVersion.extract(from: latestVersion) != nil
+        else { return false }
+        return !ServerAgentVersion.isNewer(latestVersion, than: version)
+    }
+
     /// Update command matching how the agent was originally installed (Magpie-style).
     public var updateCommand: String? {
         switch installMethod {
@@ -205,6 +285,8 @@ public struct ServerAgentStatus: Identifiable, Equatable, Sendable {
             if let image = descriptor.dockerImage {
                 return "docker pull \(image)"
             }
+        case .appBundle:
+            return nil
         case .script, .unknown, .none:
             break
         }
@@ -220,11 +302,16 @@ public struct ServerAgentStatus: Identifiable, Equatable, Sendable {
             if let formula = descriptor.homebrewFormula { return "brew uninstall \(formula)" }
         case .docker:
             if let containerName, !containerName.isEmpty { return "docker rm -f \(containerName)" }
+        case .appBundle:
+            return nil
         case .selfManaged, .script, .unknown, .none:
             break
         }
         if let custom = descriptor.uninstallCommand { return custom }
         if let binaryPath, !binaryPath.isEmpty {
+            if binaryPath.hasSuffix(".app") || binaryPath.contains("/extensions/") || binaryPath.contains("/plugins/") {
+                return nil
+            }
             return "rm -f \(binaryPath)"
         }
         return nil
@@ -319,6 +406,8 @@ public enum ServerAgentCatalog {
             summary: String(localized: "OpenAI’s coding agent for the terminal."),
             iconAsset: "agent-codex-cli",
             binaryNames: ["codex"],
+            macApps: [.init("ChatGPT.app", bundleID: "com.openai.codex"), .init("Codex.app", bundleID: "com.openai.codex")],
+            linuxApps: [.init("/usr/lib/chatgpt")],
             versionCommand: "codex --version",
             npmPackage: "@openai/codex",
             homebrewFormula: "codex",
@@ -335,6 +424,8 @@ public enum ServerAgentCatalog {
             summary: String(localized: "Open-source terminal AI coding agent."),
             iconAsset: "agent-opencode",
             binaryNames: ["opencode"],
+            macApps: [.init("OpenCode.app", bundleID: "ai.opencode.desktop"), .init("OpenCode Beta.app", bundleID: "ai.opencode.desktop.beta"), .init("OpenCode Dev.app", bundleID: "ai.opencode.desktop.dev"), .init("OpenCode (Rune).app", bundleID: "anomaly.opencode-rune")],
+            linuxApps: [.init("/opt/OpenCode"), .init("/opt/OpenCode Beta"), .init("/opt/OpenCode Dev")],
             versionCommand: "opencode --version",
             npmPackage: "@opencode/cli",
             npmLegacyPackage: "opencode-ai",
@@ -397,13 +488,42 @@ public enum ServerAgentCatalog {
             category: .ops,
             summary: String(localized: "Prometheus hardware and OS metrics collector."),
             iconAsset: "agent-node-exporter",
-            binaryNames: ["node_exporter"],
+            binaryNames: ["node_exporter", "prometheus-node-exporter"],
+            extraPaths: ["/usr/local/bin/node_exporter", "/usr/bin/node_exporter", "/usr/bin/prometheus-node-exporter", "/opt/node_exporter/node_exporter", "/opt/homebrew/bin/node_exporter", "/opt/homebrew/opt/node_exporter/bin/node_exporter", "/usr/local/opt/node_exporter/bin/node_exporter"],
+            systemdUnits: ["node_exporter", "prometheus-node-exporter"],
             dockerPatterns: ["node-exporter", "node_exporter"],
             versionCommand: "node_exporter --version",
             dockerImage: "quay.io/prometheus/node-exporter:latest",
             latestSource: .githubRelease(repo: "prometheus/node_exporter"),
             installCommand: "docker run -d --name=node_exporter --restart=unless-stopped --net=\"host\" --pid=\"host\" -v \"/:/host:ro,rslave\" quay.io/prometheus/node-exporter:latest --path.rootfs=/host",
-            installNote: String(localized: "Runs via Docker on port 9100."),
+            installOptions: [
+                ServerAgentInstallOption(
+                    id: "docker",
+                    label: "Docker",
+                    command: "docker run -d --name=node_exporter --restart=unless-stopped --net=\"host\" --pid=\"host\" -v \"/:/host:ro,rslave\" quay.io/prometheus/node-exporter:latest --path.rootfs=/host",
+                    note: String(localized: "Runs via Docker on port 9100.")
+                ),
+                ServerAgentInstallOption(
+                    id: "podman",
+                    label: "Podman",
+                    command: "podman run -d --name=node_exporter --restart=unless-stopped --net=\"host\" --pid=\"host\" -v \"/:/host:ro,rslave\" quay.io/prometheus/node-exporter:latest --path.rootfs=/host",
+                    note: String(localized: "Runs via Podman on port 9100.")
+                ),
+                ServerAgentInstallOption(
+                    id: "apt",
+                    label: "APT (Debian / Ubuntu)",
+                    command: "sudo apt-get update && sudo apt-get install -y prometheus-node-exporter",
+                    isInteractive: true,
+                    note: String(localized: "Installs the distro systemd package (may prompt for sudo password).")
+                ),
+                ServerAgentInstallOption(
+                    id: "brew",
+                    label: "Homebrew (macOS)",
+                    command: "brew install node_exporter && brew services start node_exporter",
+                    note: String(localized: "Installs via Homebrew and starts the background service.")
+                ),
+            ],
+            installNote: String(localized: "Supports Docker, Podman, APT, or Homebrew (port 9100)."),
             docsURL: URL(string: "https://github.com/prometheus/node_exporter")!
         ),
         ServerAgentDescriptor(
@@ -413,12 +533,42 @@ public enum ServerAgentCatalog {
             summary: String(localized: "Lightweight server monitoring agent with Docker stats."),
             iconAsset: "agent-beszel-agent",
             binaryNames: ["beszel-agent"],
-            dockerPatterns: ["beszel-agent", "henrygd/beszel-agent"],
+            extraPaths: ["/opt/beszel-agent/beszel-agent", "/opt/beszel/beszel-agent", "/usr/local/bin/beszel-agent", "/opt/homebrew/bin/beszel-agent", "$HOME/beszel-agent/beszel-agent", "$HOME/.local/bin/beszel-agent"],
+            systemdUnits: ["beszel-agent", "beszel"],
+            dockerPatterns: ["beszel-agent", "beszel_agent", "henrygd/beszel-agent"],
             versionCommand: "beszel-agent -v",
             dockerImage: "ghcr.io/henrygd/beszel-agent:latest",
             latestSource: .githubRelease(repo: "henrygd/beszel"),
             installCommand: "docker run -d --name beszel-agent --restart unless-stopped -p 45876:45876 -v /var/run/docker.sock:/var/run/docker.sock:ro ghcr.io/henrygd/beszel-agent:latest",
-            installNote: String(localized: "Add your Beszel Hub KEY env var after launch."),
+            installOptions: [
+                ServerAgentInstallOption(
+                    id: "docker",
+                    label: "Docker",
+                    command: "docker run -d --name beszel-agent --restart unless-stopped -p 45876:45876 -v /var/run/docker.sock:/var/run/docker.sock:ro ghcr.io/henrygd/beszel-agent:latest",
+                    note: String(localized: "Add your Beszel Hub KEY env var after launch.")
+                ),
+                ServerAgentInstallOption(
+                    id: "podman",
+                    label: "Podman",
+                    command: "podman run -d --name beszel-agent --restart unless-stopped -p 45876:45876 -v /run/podman/podman.sock:/var/run/docker.sock:ro ghcr.io/henrygd/beszel-agent:latest",
+                    note: String(localized: "Rootless Podman uses /run/user/$(id -u)/podman/podman.sock.")
+                ),
+                ServerAgentInstallOption(
+                    id: "script",
+                    label: String(localized: "Official Script (Linux)"),
+                    command: "curl -sL https://raw.githubusercontent.com/henrygd/beszel/main/supplemental/scripts/install-agent.sh -o install-agent.sh && chmod +x install-agent.sh && ./install-agent.sh",
+                    isInteractive: true,
+                    note: String(localized: "Installs the native systemd service and prompts for your Hub KEY.")
+                ),
+                ServerAgentInstallOption(
+                    id: "brew",
+                    label: "Homebrew (macOS)",
+                    command: "curl -sL https://get.beszel.dev/brew -o /tmp/install-agent.sh && chmod +x /tmp/install-agent.sh && /tmp/install-agent.sh",
+                    isInteractive: true,
+                    note: String(localized: "Installs via Homebrew on macOS and prompts for your Hub KEY.")
+                ),
+            ],
+            installNote: String(localized: "Supports Docker, Podman, Linux script, or Homebrew."),
             docsURL: URL(string: "https://beszel.dev")!
         ),
         ServerAgentDescriptor(
@@ -428,12 +578,38 @@ public enum ServerAgentCatalog {
             summary: String(localized: "Minimal server probe for Komari panels."),
             iconAsset: "agent-komari-agent",
             binaryNames: ["komari-agent"],
-            dockerPatterns: ["komari-agent"],
+            extraPaths: ["/opt/komari/agent", "/opt/komari-agent/komari-agent", "/usr/local/bin/komari-agent", "/usr/local/komari/agent", "$HOME/komari-agent", "$HOME/.local/bin/komari-agent"],
+            systemdUnits: ["komari-agent", "komari"],
+            dockerPatterns: ["komari-agent", "komari_agent", "komari-monitor/agent"],
             versionCommand: "komari-agent --version",
+            dockerImage: "ghcr.io/komari-monitor/komari-agent:latest",
             latestSource: .githubRelease(repo: "komari-monitor/komari-agent"),
             installCommand: "curl -fsSL https://raw.githubusercontent.com/komari-monitor/komari-agent/refs/heads/main/install.sh | bash",
+            installOptions: [
+                ServerAgentInstallOption(
+                    id: "script",
+                    label: String(localized: "Official Script"),
+                    command: "curl -fsSL https://raw.githubusercontent.com/komari-monitor/komari-agent/refs/heads/main/install.sh | bash",
+                    isInteractive: true,
+                    note: String(localized: "Follow interactive prompts to connect your panel.")
+                ),
+                ServerAgentInstallOption(
+                    id: "docker",
+                    label: "Docker",
+                    command: "docker run -d --name komari-agent --restart unless-stopped --network host ghcr.io/komari-monitor/komari-agent:latest -e http://<dashboard>:25774 -t <token>",
+                    isInteractive: true,
+                    note: String(localized: "Replace <dashboard> and <token> with values from your Komari panel.")
+                ),
+                ServerAgentInstallOption(
+                    id: "podman",
+                    label: "Podman",
+                    command: "podman run -d --name komari-agent --restart unless-stopped --network host ghcr.io/komari-monitor/komari-agent:latest -e http://<dashboard>:25774 -t <token>",
+                    isInteractive: true,
+                    note: String(localized: "Replace <dashboard> and <token> with values from your Komari panel.")
+                ),
+            ],
             isInteractive: true,
-            installNote: String(localized: "Follow interactive prompts to connect your panel."),
+            installNote: String(localized: "Supports official script, Docker, or Podman."),
             docsURL: URL(string: "https://github.com/komari-monitor/komari-agent")!
         ),
         ServerAgentDescriptor(
@@ -443,12 +619,37 @@ public enum ServerAgentCatalog {
             summary: String(localized: "Telemetry agent for Nezha Dashboard."),
             iconAsset: "agent-nezha-agent",
             binaryNames: ["nezha-agent"],
-            dockerPatterns: ["nezha-agent"],
+            extraPaths: ["/opt/nezha/agent/nezha-agent", "/opt/nezha/nezha-agent", "/usr/local/bin/nezha-agent", "/usr/local/nezha/nezha-agent", "$HOME/.nezha/nezha-agent", "$HOME/.local/bin/nezha-agent"],
+            systemdUnits: ["nezha-agent", "nezha"],
+            dockerPatterns: ["nezha-agent", "nezha_agent", "nezhahq/agent"],
             versionCommand: "nezha-agent -v",
             latestSource: .githubRelease(repo: "nezhahq/agent"),
-            installCommand: "curl -L https://raw.githubusercontent.com/nezhahq/scripts/main/install.sh -o nezha.sh && chmod +x nezha.sh && ./nezha.sh",
+            installCommand: "curl -L https://raw.githubusercontent.com/nezhahq/scripts/v2/agent.sh -o agent.sh && chmod +x agent.sh && ./agent.sh",
+            installOptions: [
+                ServerAgentInstallOption(
+                    id: "script-v2",
+                    label: String(localized: "Official Script (v2)"),
+                    command: "curl -L https://raw.githubusercontent.com/nezhahq/scripts/v2/agent.sh -o agent.sh && chmod +x agent.sh && ./agent.sh",
+                    isInteractive: true,
+                    note: String(localized: "Interactive setup asks for dashboard host and secret.")
+                ),
+                ServerAgentInstallOption(
+                    id: "script-v1",
+                    label: String(localized: "Legacy Script (v1)"),
+                    command: "curl -L https://raw.githubusercontent.com/nezhahq/scripts/main/install.sh -o nezha.sh && chmod +x nezha.sh && ./nezha.sh",
+                    isInteractive: true,
+                    note: String(localized: "For Nezha v1 dashboards using the legacy installer script.")
+                ),
+                ServerAgentInstallOption(
+                    id: "docker",
+                    label: String(localized: "Docker (Community)"),
+                    command: "docker run -d --name nezha-agent --restart always --network host -v nezha-agent:/app/config -e NZ_SERVER=<server>:8008 -e NZ_TLS=false -e NZ_CLIENT_SECRET=<secret> smanx/nezha-agent",
+                    isInteractive: true,
+                    note: String(localized: "Community image; official docs recommend the script. Replace <server> and <secret>.")
+                ),
+            ],
             isInteractive: true,
-            installNote: String(localized: "Interactive setup asks for dashboard host and secret."),
+            installNote: String(localized: "Supports official v2 script, legacy v1 script, or community Docker."),
             docsURL: URL(string: "https://nezha.wiki")!
         ),
         ServerAgentDescriptor(
@@ -458,11 +659,31 @@ public enum ServerAgentCatalog {
             summary: String(localized: "Docker management endpoint agent for Portainer."),
             iconAsset: "agent-portainer-agent",
             binaryNames: [],
-            dockerPatterns: ["portainer_agent", "portainer/agent"],
+            dockerPatterns: ["portainer_agent", "portainer-agent", "portainer/agent"],
             dockerImage: "portainer/agent:lts",
             latestSource: .githubRelease(repo: "portainer/portainer"),
             installCommand: "docker run -d --name portainer_agent --restart=always -p 9001:9001 -v /var/run/docker.sock:/var/run/docker.sock -v /var/lib/docker/volumes:/var/lib/docker/volumes portainer/agent:lts",
-            installNote: String(localized: "Runs via Docker and listens on port 9001."),
+            installOptions: [
+                ServerAgentInstallOption(
+                    id: "docker",
+                    label: "Docker",
+                    command: "docker run -d --name portainer_agent --restart=always -p 9001:9001 -v /var/run/docker.sock:/var/run/docker.sock -v /var/lib/docker/volumes:/var/lib/docker/volumes portainer/agent:lts",
+                    note: String(localized: "Runs on standalone Docker and listens on port 9001.")
+                ),
+                ServerAgentInstallOption(
+                    id: "podman",
+                    label: "Podman",
+                    command: "podman run -d -p 9001:9001 --name=portainer_agent --restart=always -v /run/podman/podman.sock:/var/run/docker.sock -v /var/lib/containers/storage/volumes:/var/lib/docker/volumes -v /:/host portainer/agent:lts",
+                    note: String(localized: "Rootless Podman uses /run/user/$(id -u)/podman/podman.sock.")
+                ),
+                ServerAgentInstallOption(
+                    id: "swarm",
+                    label: "Docker Swarm",
+                    command: "curl -L https://downloads.portainer.io/ce2-29/portainer-agent-stack.yml -o portainer-agent-stack.yml && docker stack deploy --compose-file=portainer-agent-stack.yml portainer",
+                    note: String(localized: "Deploys globally across Docker Swarm nodes.")
+                ),
+            ],
+            installNote: String(localized: "Supports Docker, Podman, or Docker Swarm (port 9001)."),
             docsURL: URL(string: "https://docs.portainer.io/admin/environments/add/docker/agent")!
         ),
 
@@ -542,6 +763,8 @@ public enum ServerAgentCatalog {
             summary: "Community fork of Claude Code with both a desktop app and CLI.",
             iconAsset: "agent-cc-haha",
             binaryNames: ["cc-haha"],
+            macApps: [.init("Claude Code Haha.app", bundleID: "com.claude-code-haha.desktop")],
+            linuxApps: [.init("/opt/Claude Code Haha")],
             latestSource: .githubRelease(repo: "NanmiCoder/cc-haha"),
             docsURL: URL(string: "https://github.com/NanmiCoder/cc-haha")!
         ),
@@ -566,6 +789,7 @@ public enum ServerAgentCatalog {
             summary: "Tencent's AI coding CLI and IDE assistant.",
             iconAsset: "agent-codebuddy-color",
             binaryNames: ["codebuddy"],
+            macApps: [.init("CodeBuddy.app", bundleID: "com.tencent.codebuddy"), .init("CodeBuddy CN.app", bundleID: "com.tencent.codebuddycn")],
             npmPackage: "@tencent-ai/codebuddy-code",
             latestSource: .npm("@tencent-ai/codebuddy-code"),
             installCommand: "npm install -g @tencent-ai/codebuddy-code",
@@ -675,6 +899,8 @@ public enum ServerAgentCatalog {
             summary: "DeepSeek's plugin-based AI agent harness for the terminal, web, and desktop.",
             iconAsset: "agent-deepseek-color",
             binaryNames: ["dsh"],
+            macApps: [.init("DeepSeek Harness.app", bundleID: "com.deepseek.dsh"), .init("DSH NEXT.app", bundleID: "ai.deepseek.dsh.desktop.next"), .init("DSH Desktop.app", bundleID: "ai.deepseek.dsh.desktop")],
+            linuxApps: [.init("/usr/lib/deepseek-harness-desktop"), .init("/opt/DeepSeek Harness"), .init("/opt/DSH NEXT"), .init("/opt/DSH Desktop", forbiddenFile: "resources/dsh-desktop.patch.yml")],
             npmPackage: "@deepseek-ai/dsh",
             latestSource: .npm("@deepseek-ai/dsh"),
             installCommand: "npm install -g @deepseek-ai/dsh",
@@ -709,7 +935,8 @@ public enum ServerAgentCatalog {
             category: .ai,
             summary: "Vercel Labs' lightweight AI coding CLI.",
             iconAsset: "agent-fx",
-            binaryNames: [],
+            binaryNames: ["fx"],
+            extraPaths: ["$HOME/.local/bin/fx"],
             docsURL: URL(string: "https://fx.sh")!
         ),
         ServerAgentDescriptor(
@@ -794,6 +1021,7 @@ public enum ServerAgentCatalog {
             summary: "MiniMax's AI coding CLI and desktop app.",
             iconAsset: "agent-minimax-color",
             binaryNames: ["mcode"],
+            macApps: [.init("MiniMax Code.app", bundleID: "com.minimax.agent.cn"), .init("MiniMax Code.app", bundleID: "com.minimax.agent")],
             docsURL: URL(string: "https://code.minimax.io")!
         ),
         ServerAgentDescriptor(
@@ -812,7 +1040,7 @@ public enum ServerAgentCatalog {
             category: .ai,
             summary: "Go-based engineering agent CLI and reusable agent core.",
             iconAsset: "agent-mistermorph-color",
-            binaryNames: [],
+            binaryNames: ["mistermorph", "morph"],
             docsURL: URL(string: "https://mistermorph.com")!
         ),
         ServerAgentDescriptor(
@@ -835,6 +1063,8 @@ public enum ServerAgentCatalog {
             summary: "Pi-based coding agent and desktop app with a judgment kernel.",
             iconAsset: "agent-mu",
             binaryNames: ["mu"],
+            macApps: [.init("mu.app", bundleID: "io.github.qybaihe.mu")],
+            linuxApps: [.init("/opt/mu")],
             npmPackage: "mu-agent",
             latestSource: .npm("mu-agent"),
             installCommand: "npm install -g mu-agent",
@@ -856,7 +1086,7 @@ public enum ServerAgentCatalog {
             category: .ai,
             summary: "Lightweight personal AI assistant for chat apps, CLI, and WebUI.",
             iconAsset: "agent-nanobot-color",
-            binaryNames: [],
+            binaryNames: ["nanobot"],
             docsURL: URL(string: "https://github.com/HKUDS/nanobot")!
         ),
         ServerAgentDescriptor(
@@ -941,6 +1171,7 @@ public enum ServerAgentCatalog {
             summary: "Project-oriented AI coding harness for the terminal and desktop.",
             iconAsset: "agent-penguin-color",
             binaryNames: ["penguin"],
+            macApps: [.init("PenguinHarness.app", bundleID: "com.prismshadow.penguinharness")],
             npmPackage: "@prismshadow/penguin-cli",
             latestSource: .jsonVersion(URL(string: "https://registry.npmjs.org/@prismshadow/penguin-cli/latest")!),
             installCommand: "curl -fsSL https://penguin.ooo/install.sh | sh",
@@ -983,7 +1214,7 @@ public enum ServerAgentCatalog {
             category: .ai,
             summary: "Prime Intellect's Rust terminal coding agent.",
             iconAsset: "agent-prime-agent",
-            binaryNames: [],
+            binaryNames: ["prime-agent"],
             docsURL: URL(string: "https://github.com/PrimeIntellect-ai/prime-agent")!
         ),
         ServerAgentDescriptor(
@@ -1038,6 +1269,7 @@ public enum ServerAgentCatalog {
             summary: "Open-source coding agent for the terminal, desktop, browser, and editor.",
             iconAsset: "agent-reasonix-color",
             binaryNames: ["reasonix"],
+            macApps: [.init("Reasonix Studio.app")],
             npmPackage: "reasonix",
             latestSource: .npm("reasonix"),
             installCommand: "npm install -g reasonix",
@@ -1083,6 +1315,7 @@ public enum ServerAgentCatalog {
             summary: "Mistral AI's open-source terminal coding agent.",
             iconAsset: "agent-mistral-color",
             binaryNames: ["vibe"],
+            macApps: [.init("Vibe.app", bundleID: "ai.mistral.lechat.desktop")],
             latestSource: .githubRelease(repo: "mistralai/mistral-vibe"),
             docsURL: URL(string: "https://github.com/mistralai/mistral-vibe")!
         ),
@@ -1095,6 +1328,7 @@ public enum ServerAgentCatalog {
             summary: "Open-source desktop cowork app for CLI coding agents and multi-model chat.",
             iconAsset: "agent-aionui",
             binaryNames: [],
+            macApps: [.init("AionUi.app", bundleID: "com.aionui.app")],
             docsURL: URL(string: "https://github.com/iOfficeAI/AionUi")!
         ),
         ServerAgentDescriptor(
@@ -1104,6 +1338,7 @@ public enum ServerAgentCatalog {
             summary: "JetBrains' standalone agentic development environment.",
             iconAsset: "agent-air",
             binaryNames: [],
+            macApps: [.init("JetBrains Air.app"), .init("Air.app")],
             docsURL: URL(string: "https://www.jetbrains.com/air")!
         ),
         ServerAgentDescriptor(
@@ -1113,6 +1348,7 @@ public enum ServerAgentCatalog {
             summary: "JetBrains Air agent integration inside JetBrains IDEs.",
             iconAsset: "agent-air",
             binaryNames: [],
+            extensionGlobs: ["$HOME/Library/Application Support/JetBrains/*/plugins/air-plugin*", "$HOME/.local/share/JetBrains/*/plugins/air-plugin*"],
             docsURL: URL(string: "https://www.jetbrains.com/air")!
         ),
         ServerAgentDescriptor(
@@ -1122,6 +1358,8 @@ public enum ServerAgentCatalog {
             summary: "Cross-platform desktop AI agent harness and herdr GUI client.",
             iconAsset: "agent-alma",
             binaryNames: [],
+            macApps: [.init("Alma.app", bundleID: "com.yetone.alma")],
+            linuxApps: [.init("/opt/Alma"), .init("/opt/alma")],
             docsURL: URL(string: "https://alma.now")!
         ),
         ServerAgentDescriptor(
@@ -1131,6 +1369,7 @@ public enum ServerAgentCatalog {
             summary: "Google's agentic desktop IDE and development environment.",
             iconAsset: "agent-antigravity-color",
             binaryNames: [],
+            macApps: [.init("Antigravity.app", bundleID: "com.google.antigravity")],
             docsURL: URL(string: "https://antigravity.google")!
         ),
         ServerAgentDescriptor(
@@ -1140,6 +1379,7 @@ public enum ServerAgentCatalog {
             summary: "Local-first AI agent OS with its own Vibey partner and coding CLI runner.",
             iconAsset: "agent-avibe",
             binaryNames: [],
+            macApps: [.init("Avibe.app")],
             docsURL: URL(string: "https://github.com/avibe-bot/avibe")!
         ),
         ServerAgentDescriptor(
@@ -1149,6 +1389,7 @@ public enum ServerAgentCatalog {
             summary: "All-in-one desktop AI workstation for chat, agents, and multi-provider models.",
             iconAsset: "agent-cherrystudio-color",
             binaryNames: [],
+            macApps: [.init("Cherry Studio.app", bundleID: "com.kangfenmao.CherryStudio")],
             docsURL: URL(string: "https://cherryai.com")!
         ),
         ServerAgentDescriptor(
@@ -1158,6 +1399,7 @@ public enum ServerAgentCatalog {
             summary: "Open-source desktop AI agent app that runs Claude Code, Codex, and Pi.",
             iconAsset: "agent-cindy",
             binaryNames: [],
+            macApps: [.init("Cindy.app", bundleID: "com.xd.cindycn"), .init("Cindy.app", bundleID: "com.xd.cindy")],
             docsURL: URL(string: "https://cindy.app")!
         ),
         ServerAgentDescriptor(
@@ -1167,6 +1409,7 @@ public enum ServerAgentCatalog {
             summary: "Anthropic's desktop app for Claude chat, Cowork, and local Code sessions.",
             iconAsset: "agent-claude-color",
             binaryNames: [],
+            macApps: [.init("Claude.app", bundleID: "com.anthropic.claudefordesktop")],
             docsURL: URL(string: "https://claude.ai/download")!
         ),
         ServerAgentDescriptor(
@@ -1176,6 +1419,8 @@ public enum ServerAgentCatalog {
             summary: "Anthropic's desktop research workbench for scientific analysis.",
             iconAsset: "agent-claude-color",
             binaryNames: ["$HOME/.local/bin/claude-science"],
+            extraPaths: ["/Applications/Claude Science.app/Contents/Resources/bin/claude-science"],
+            macApps: [.init("Claude Science.app")],
             docsURL: URL(string: "https://claude.com/product/claude-science")!
         ),
         ServerAgentDescriptor(
@@ -1185,6 +1430,8 @@ public enum ServerAgentCatalog {
             summary: "GitHub Copilot's standalone desktop app.",
             iconAsset: "agent-copilot-app",
             binaryNames: [],
+            macApps: [.init("GitHub Copilot.app", bundleID: "com.github.githubapp")],
+            linuxApps: [.init("/usr/lib/GitHub Copilot")],
             docsURL: URL(string: "https://github.com/features/copilot")!
         ),
         ServerAgentDescriptor(
@@ -1194,6 +1441,7 @@ public enum ServerAgentCatalog {
             summary: "GitHub Copilot plugin for JetBrains IDEs with custom model support.",
             iconAsset: "agent-githubcopilot",
             binaryNames: [],
+            extensionGlobs: ["$HOME/Library/Application Support/JetBrains/*/plugins/github-copilot-intellij*", "$HOME/.local/share/JetBrains/*/plugins/github-copilot-intellij*"],
             docsURL: URL(string: "https://github.com/features/copilot")!
         ),
         ServerAgentDescriptor(
@@ -1203,6 +1451,7 @@ public enum ServerAgentCatalog {
             summary: "Open-source desktop workspace for running Claude and Pi agent sessions.",
             iconAsset: "agent-craft-agents-color",
             binaryNames: [],
+            macApps: [.init("Craft Agents.app", bundleID: "com.lukilabs.craft-agent")],
             docsURL: URL(string: "https://thecraftagents.com")!
         ),
         ServerAgentDescriptor(
@@ -1212,6 +1461,7 @@ public enum ServerAgentCatalog {
             summary: "Cursor build with a local agent runtime that connects to custom model endpoints.",
             iconAsset: "agent-cursor",
             binaryNames: [],
+            macApps: [.init("Cursor.app")],
             docsURL: URL(string: "https://cursor.com")!
         ),
         ServerAgentDescriptor(
@@ -1221,6 +1471,7 @@ public enum ServerAgentCatalog {
             summary: "AI tutoring app with a CLI, web UI, and desktop client.",
             iconAsset: "agent-deeptutor-color",
             binaryNames: [],
+            macApps: [.init("Open DeepTutor.app", bundleID: "org.deeptutor.open-desktop")],
             docsURL: URL(string: "https://github.com/HKUDS/DeepTutor")!
         ),
         ServerAgentDescriptor(
@@ -1230,6 +1481,7 @@ public enum ServerAgentCatalog {
             summary: "Desktop AI assistant app built on DeepSeek Harness.",
             iconAsset: "agent-deepseek-color",
             binaryNames: [],
+            macApps: [.init("DS Bot.app", bundleID: "io.github.fei2411.dsbot"), .init("DeepSeek Bot.app", bundleID: "io.github.fei2411.dsbot")],
             docsURL: URL(string: "https://github.com/Fei2411/DS-Bot")!
         ),
         ServerAgentDescriptor(
@@ -1239,6 +1491,8 @@ public enum ServerAgentCatalog {
             summary: "Cross-platform desktop shell for DeepSeek Harness with its own data folder.",
             iconAsset: "agent-deepseek-color",
             binaryNames: [],
+            macApps: [.init("DSH Desktop.app", bundleID: "io.dsh.desktop")],
+            linuxApps: [.init("/opt/DSH Desktop", requiredFile: "resources/dsh-desktop.patch.yml")],
             docsURL: URL(string: "https://github.com/dataelement/dsh-desktop")!
         ),
         ServerAgentDescriptor(
@@ -1248,6 +1502,7 @@ public enum ServerAgentCatalog {
             summary: "Desktop Tauri frontend for the Grok Build CLI.",
             iconAsset: "agent-grok",
             binaryNames: [],
+            macApps: [.init("Grok App.app"), .init("Grok.app")],
             docsURL: URL(string: "https://github.com/RongleCat/grok-app")!
         ),
         ServerAgentDescriptor(
@@ -1257,6 +1512,8 @@ public enum ServerAgentCatalog {
             summary: "Desktop personal AI agent with memory, personality, and autonomy.",
             iconAsset: "agent-hanako",
             binaryNames: [],
+            macApps: [.init("HanaAgent.app", bundleID: "com.hanako.app")],
+            linuxApps: [.init("/opt/HanaAgent")],
             docsURL: URL(string: "https://openhanako.com")!
         ),
         ServerAgentDescriptor(
@@ -1266,6 +1523,7 @@ public enum ServerAgentCatalog {
             summary: "Open-source desktop AI studio with a crew of agents and mobile companion.",
             iconAsset: "agent-infinitary-color",
             binaryNames: [],
+            macApps: [.init("Infinitary.app")],
             docsURL: URL(string: "https://github.com/infinitary-labs/infinitary-apps")!
         ),
         ServerAgentDescriptor(
@@ -1275,6 +1533,7 @@ public enum ServerAgentCatalog {
             summary: "Cross-platform AI coding workbench with a desktop app and local server.",
             iconAsset: "agent-juggler",
             binaryNames: [],
+            macApps: [.init("Juggler.app", bundleID: "studio.juggler.juggler")],
             docsURL: URL(string: "https://juggler.studio")!
         ),
         ServerAgentDescriptor(
@@ -1284,6 +1543,7 @@ public enum ServerAgentCatalog {
             summary: "Persistent multi-session agent harness with a desktop app, CLI, and dashboard.",
             iconAsset: "agent-generic",
             binaryNames: [],
+            macApps: [.init("Kiro Crew.app", bundleID: "com.amazon.kiro.crew"), .init("KiroCrew.app", bundleID: "com.amazon.kiro.crew")],
             docsURL: URL(string: "https://github.com/kirodotdev/KiroCrew")!
         ),
         ServerAgentDescriptor(
@@ -1293,6 +1553,8 @@ public enum ServerAgentCatalog {
             summary: "Local-first AI workbench with a desktop app and TUI runtime.",
             iconAsset: "agent-kun",
             binaryNames: [],
+            macApps: [.init("Kun.app", bundleID: "com.xingyuzhong.deepseekgui")],
+            linuxApps: [.init("/opt/Kun")],
             docsURL: URL(string: "https://kun-agent.com")!
         ),
         ServerAgentDescriptor(
@@ -1302,6 +1564,7 @@ public enum ServerAgentCatalog {
             summary: "Cross-platform Tauri desktop AI agent app.",
             iconAsset: "agent-liveagent-color",
             binaryNames: [],
+            macApps: [.init("LiveAgent.app", bundleID: "com.xiaofei.liveagent")],
             docsURL: URL(string: "https://github.com/Stack-Cairn/LiveAgent")!
         ),
         ServerAgentDescriptor(
@@ -1311,6 +1574,7 @@ public enum ServerAgentCatalog {
             summary: "Team workspace for sharing parallel AI coding agents across desktop and phone.",
             iconAsset: "agent-lody",
             binaryNames: [],
+            macApps: [.init("Lody.app")],
             docsURL: URL(string: "https://lody.ai")!
         ),
         ServerAgentDescriptor(
@@ -1320,6 +1584,7 @@ public enum ServerAgentCatalog {
             summary: "Desktop AI agent app built on the Claude Agent SDK.",
             iconAsset: "agent-generic",
             binaryNames: [],
+            macApps: [.init("NewMax.app", bundleID: "cc.newmax.desktop")],
             docsURL: URL(string: "https://newmax.cc")!
         ),
         ServerAgentDescriptor(
@@ -1329,6 +1594,7 @@ public enum ServerAgentCatalog {
             summary: "Cross-platform desktop app for AI-powered translation, polishing, and summarizing.",
             iconAsset: "agent-nextai-translator",
             binaryNames: [],
+            macApps: [.init("NextAI Translator.app", bundleID: "xyz.yetone.apps.openai-translator")],
             docsURL: URL(string: "https://github.com/nextai-translator/nextai-translator")!
         ),
         ServerAgentDescriptor(
@@ -1338,6 +1604,7 @@ public enum ServerAgentCatalog {
             summary: "Local-first personal memory app with AI search, distilling, and chat.",
             iconAsset: "agent-nowledge-mem",
             binaryNames: [],
+            macApps: [.init("Nowledge Mem.app", bundleID: "co.nowledge.mem.desktop")],
             docsURL: URL(string: "https://mem.nowledge.co")!
         ),
         ServerAgentDescriptor(
@@ -1347,6 +1614,7 @@ public enum ServerAgentCatalog {
             summary: "Local-first knowledge base wired through the Copilot for Obsidian plugin.",
             iconAsset: "agent-obsidian",
             binaryNames: [],
+            macApps: [.init("Obsidian.app", bundleID: "md.obsidian")],
             docsURL: URL(string: "https://obsidian.md")!
         ),
         ServerAgentDescriptor(
@@ -1356,6 +1624,7 @@ public enum ServerAgentCatalog {
             summary: "Desktop workspace that runs Codex, Claude Code, OpenCode, and other agents.",
             iconAsset: "agent-openbot",
             binaryNames: [],
+            macApps: [.init("OpenBot.app", bundleID: "app.openbot.desktop")],
             docsURL: URL(string: "https://openbot.run")!
         ),
         ServerAgentDescriptor(
@@ -1365,6 +1634,7 @@ public enum ServerAgentCatalog {
             summary: "Open-source local-first multi-bot chat app running your coding CLIs.",
             iconAsset: "agent-openmausbot-color",
             binaryNames: [],
+            macApps: [.init("OpenMausBot.app", bundleID: "com.openmausbot.app")],
             docsURL: URL(string: "https://openmausbot.com")!
         ),
         ServerAgentDescriptor(
@@ -1374,6 +1644,7 @@ public enum ServerAgentCatalog {
             summary: "Open-source AI design canvas desktop app with custom model agents.",
             iconAsset: "agent-generic",
             binaryNames: [],
+            macApps: [.init("OpenPencil.app", bundleID: "com.zseven-w.openpencil")],
             docsURL: URL(string: "https://github.com/ZSeven-W/openpencil")!
         ),
         ServerAgentDescriptor(
@@ -1383,6 +1654,8 @@ public enum ServerAgentCatalog {
             summary: "Open-source desktop workspace that orchestrates your local coding agents.",
             iconAsset: "agent-orca",
             binaryNames: [],
+            macApps: [.init("Orca.app", bundleID: "com.stablyai.orca")],
+            linuxApps: [.init("/opt/Orca")],
             docsURL: URL(string: "https://orca.dev")!
         ),
         ServerAgentDescriptor(
@@ -1392,6 +1665,7 @@ public enum ServerAgentCatalog {
             summary: "Desktop and mobile workspace for running coding agents like Claude Code and Codex.",
             iconAsset: "agent-paseo",
             binaryNames: [],
+            macApps: [.init("Paseo.app")],
             docsURL: URL(string: "https://paseo.sh")!
         ),
         ServerAgentDescriptor(
@@ -1401,6 +1675,7 @@ public enum ServerAgentCatalog {
             summary: "AI-powered design canvas that lands designs directly in code.",
             iconAsset: "agent-generic",
             binaryNames: [],
+            macApps: [.init("Pencil.app"), .init("pen.dev.app")],
             docsURL: URL(string: "https://pen.dev")!
         ),
         ServerAgentDescriptor(
@@ -1410,6 +1685,7 @@ public enum ServerAgentCatalog {
             summary: "Desktop GUI app built on Pi's agent runtime.",
             iconAsset: "agent-pi-desktop",
             binaryNames: [],
+            macApps: [.init("PI-Desktop.app", bundleID: "net.aiuo.pi-desktop")],
             docsURL: URL(string: "https://github.com/vastsa/pi-desktop")!
         ),
         ServerAgentDescriptor(
@@ -1419,6 +1695,7 @@ public enum ServerAgentCatalog {
             summary: "Native macOS SwiftUI desktop AI agent app.",
             iconAsset: "agent-popagent",
             binaryNames: [],
+            macApps: [.init("PopAgent.app", bundleID: "ai.popagent.app")],
             docsURL: URL(string: "https://popagent.ai")!
         ),
         ServerAgentDescriptor(
@@ -1428,6 +1705,7 @@ public enum ServerAgentCatalog {
             summary: "Launcher and productivity tool with AI chat and custom model providers.",
             iconAsset: "agent-raycast",
             binaryNames: [],
+            macApps: [.init("Raycast.app", bundleID: "com.raycast.macos")],
             docsURL: URL(string: "https://raycast.com")!
         ),
         ServerAgentDescriptor(
@@ -1437,6 +1715,7 @@ public enum ServerAgentCatalog {
             summary: "Open-source control plane for orchestrating coding agents from desktop or phone.",
             iconAsset: "agent-t3code",
             binaryNames: [],
+            macApps: [.init("T3 Code.app"), .init("T3 Code (Beta).app"), .init("T3 Code (Nightly).app"), .init("T3 Code (Alpha).app")],
             docsURL: URL(string: "https://t3.codes")!
         ),
         ServerAgentDescriptor(
@@ -1446,6 +1725,7 @@ public enum ServerAgentCatalog {
             summary: "Lightweight macOS launcher with AI chat and Quick AI.",
             iconAsset: "agent-tinycast",
             binaryNames: [],
+            macApps: [.init("Tinycast.app", bundleID: "com.abueammar.tinycast")],
             docsURL: URL(string: "https://tinycast.dev")!
         ),
         ServerAgentDescriptor(
@@ -1455,6 +1735,7 @@ public enum ServerAgentCatalog {
             summary: "Unity China's desktop AI coworker app.",
             iconAsset: "agent-tuanjie-cowork-color",
             binaryNames: [],
+            macApps: [.init("Tuanjie Cowork.app", bundleID: "dev.codelycowork.desktop")],
             docsURL: URL(string: "https://codely.tuanjie.cn")!
         ),
         ServerAgentDescriptor(
@@ -1464,6 +1745,7 @@ public enum ServerAgentCatalog {
             summary: "Visual Studio Code with built-in AI chat and custom model endpoints.",
             iconAsset: "agent-vscode",
             binaryNames: ["code"],
+            macApps: [.init("Visual Studio Code.app", bundleID: "com.microsoft.VSCode")],
             docsURL: URL(string: "https://code.visualstudio.com")!
         ),
         ServerAgentDescriptor(
@@ -1473,6 +1755,7 @@ public enum ServerAgentCatalog {
             summary: "Daily preview build of Visual Studio Code with built-in AI chat.",
             iconAsset: "agent-vscode",
             binaryNames: ["code-insiders"],
+            macApps: [.init("Visual Studio Code - Insiders.app", bundleID: "com.microsoft.VSCodeInsiders")],
             docsURL: URL(string: "https://code.visualstudio.com/insiders")!
         ),
         ServerAgentDescriptor(
@@ -1482,6 +1765,7 @@ public enum ServerAgentCatalog {
             summary: "Community-driven, freely licensed binary distribution of VS Code.",
             iconAsset: "agent-vscode",
             binaryNames: ["codium"],
+            macApps: [.init("VSCodium.app", bundleID: "com.vscodium")],
             docsURL: URL(string: "https://vscodium.com")!
         ),
         ServerAgentDescriptor(
@@ -1491,6 +1775,7 @@ public enum ServerAgentCatalog {
             summary: "Tencent's desktop AI agent workbench for everyday work (China edition).",
             iconAsset: "agent-workbuddy-color",
             binaryNames: [],
+            macApps: [.init("WorkBuddy.app", bundleID: "com.tencent.workbuddy.mac")],
             docsURL: URL(string: "https://www.workbuddy.cn")!
         ),
         ServerAgentDescriptor(
@@ -1500,6 +1785,7 @@ public enum ServerAgentCatalog {
             summary: "Tencent's desktop AI agent workbench for everyday work (international edition).",
             iconAsset: "agent-workbuddy-color",
             binaryNames: [],
+            macApps: [.init("WorkBuddy AI.app", bundleID: "com.workbuddy.workbuddy-ai")],
             docsURL: URL(string: "https://www.workbuddy.ai")!
         ),
         ServerAgentDescriptor(
@@ -1509,6 +1795,7 @@ public enum ServerAgentCatalog {
             summary: "Cross-platform launcher for macOS, Windows, and Linux with AI chat.",
             iconAsset: "agent-wox",
             binaryNames: [],
+            macApps: [.init("Wox.app", bundleID: "com.github.wox")],
             docsURL: URL(string: "https://github.com/Wox-launcher/Wox")!
         ),
         ServerAgentDescriptor(
@@ -1518,6 +1805,7 @@ public enum ServerAgentCatalog {
             summary: "Z.ai's desktop AI coding agent harness.",
             iconAsset: "agent-zcode",
             binaryNames: [],
+            macApps: [.init("ZCode.app", bundleID: "dev.zcode.app"), .init("Z Code.app", bundleID: "ai.z.zcode")],
             docsURL: URL(string: "https://zcode.z.ai")!
         ),
         ServerAgentDescriptor(
@@ -1527,6 +1815,7 @@ public enum ServerAgentCatalog {
             summary: "High-performance, multiplayer code editor with a built-in AI agent.",
             iconAsset: "agent-zed",
             binaryNames: ["zed"],
+            macApps: [.init("Zed.app", bundleID: "dev.zed.Zed"), .init("Zed Preview.app", bundleID: "dev.zed.Zed-Preview")],
             docsURL: URL(string: "https://zed.dev")!
         ),
         ServerAgentDescriptor(
@@ -1536,7 +1825,158 @@ public enum ServerAgentCatalog {
             summary: "Open-source VS Code coding agent extension forked from Roo Code.",
             iconAsset: "agent-zoo-code",
             binaryNames: [],
+            extensionGlobs: ["$HOME/.vscode/extensions/zoocodeorganization.zoo-code*", "$HOME/.vscode-insiders/extensions/zoocodeorganization.zoo-code*", "$HOME/.vscode-oss/extensions/zoocodeorganization.zoo-code*"],
             docsURL: URL(string: "https://github.com/Zoo-Code-Org/Zoo-Code")!
+        ),
+        // MARK: Additional Clients & Apps (ported from yetone/magpie `others`)
+        ServerAgentDescriptor(
+            id: "amp",
+            name: "Amp",
+            category: .ai,
+            summary: "Sourcegraph's agentic coding CLI.",
+            iconAsset: "agent-amp-color",
+            binaryNames: ["amp"],
+            versionCommand: "amp --version",
+            docsURL: URL(string: "https://ampcode.com")!
+        ),
+        ServerAgentDescriptor(
+            id: "hindsight",
+            name: "Hindsight",
+            category: .ai,
+            summary: "OpenAI-compatible memory backend and agent runtime.",
+            iconAsset: "agent-hindsight",
+            binaryNames: ["hindsight", "hindsight-agent"],
+            docsURL: URL(string: "https://github.com/vectorize-io/hindsight")!
+        ),
+        ServerAgentDescriptor(
+            id: "proval",
+            name: "Proval",
+            category: .ops,
+            summary: "Self-hosted AI code review server.",
+            iconAsset: "agent-proval-color",
+            binaryNames: ["proval"],
+            dockerPatterns: ["proval", "seoes/proval"],
+            dockerImage: "ghcr.io/seoes/proval:latest",
+            installCommand: "docker run -d --name proval -p 7900:7900 -p 7901:7901 -v proval-data:/data -e DB_FILE_NAME=/data/app.db -e ENCRYPTION_KEY=$(openssl rand -base64 32) ghcr.io/seoes/proval:latest",
+            installOptions: [
+                ServerAgentInstallOption(
+                    id: "docker",
+                    label: "Docker",
+                    command: "docker run -d --name proval -p 7900:7900 -p 7901:7901 -v proval-data:/data -e DB_FILE_NAME=/data/app.db -e ENCRYPTION_KEY=$(openssl rand -base64 32) ghcr.io/seoes/proval:latest",
+                    note: String(localized: "Dashboard runs on port 7900; webhooks listen on port 7901.")
+                ),
+                ServerAgentInstallOption(
+                    id: "podman",
+                    label: "Podman",
+                    command: "podman run -d --name proval -p 7900:7900 -p 7901:7901 -v proval-data:/data -e DB_FILE_NAME=/data/app.db -e ENCRYPTION_KEY=$(openssl rand -base64 32) ghcr.io/seoes/proval:latest",
+                    note: String(localized: "Dashboard runs on port 7900; webhooks listen on port 7901.")
+                ),
+            ],
+            installNote: String(localized: "Runs via Docker or Podman (dashboard 7900, webhooks 7901)."),
+            docsURL: URL(string: "https://github.com/seoes/proval")!
+        ),
+        ServerAgentDescriptor(
+            id: "magpie",
+            name: "magpie",
+            category: .apps,
+            summary: "Local AI gateway and unified agent configuration manager.",
+            iconAsset: "agent-magpie",
+            binaryNames: ["magpie"],
+            macApps: [.init("magpie.app", bundleID: "com.yetone.magpie"), .init("Magpie.app", bundleID: "com.yetone.magpie")],
+            versionCommand: "magpie version",
+            latestSource: .githubRelease(repo: "yetone/magpie-releases"),
+            installCommand: "curl -fsSL https://usemagpie.ai/install.sh | sh",
+            docsURL: URL(string: "https://usemagpie.ai")!
+        ),
+        ServerAgentDescriptor(
+            id: "bob",
+            name: "Bob",
+            category: .apps,
+            summary: "macOS translation and OCR desktop app with AI model providers.",
+            iconAsset: "agent-bob-color",
+            binaryNames: [],
+            macApps: [.init("Bob.app", bundleID: "com.hezongyidev.Bob")],
+            docsURL: URL(string: "https://bobtranslate.com")!
+        ),
+        ServerAgentDescriptor(
+            id: "catpaw",
+            name: "CatPaw",
+            category: .apps,
+            summary: "Meituan's AI IDE with built-in coding agents.",
+            iconAsset: "agent-catpaw",
+            binaryNames: [],
+            macApps: [.init("CatPawAI.app"), .init("CatPaw.app")],
+            docsURL: URL(string: "https://catpaw.meituan.com")!
+        ),
+        ServerAgentDescriptor(
+            id: "delta",
+            name: "Delta",
+            category: .apps,
+            summary: "Zed team's agentic desktop app over version-controlled threads.",
+            iconAsset: "agent-delta",
+            binaryNames: [],
+            macApps: [.init("Delta.app")],
+            docsURL: URL(string: "https://delta.dev")!
+        ),
+        ServerAgentDescriptor(
+            id: "dimcode",
+            name: "DimCode",
+            category: .apps,
+            summary: "Arcships' desktop AI coding agent app.",
+            iconAsset: "agent-dim-color",
+            binaryNames: ["dimcode"],
+            macApps: [.init("DimCode.app")],
+            docsURL: URL(string: "https://dimcode.dev")!
+        ),
+        ServerAgentDescriptor(
+            id: "flowdown",
+            name: "FlowDown",
+            category: .apps,
+            summary: "Native macOS/iOS AI chat client.",
+            iconAsset: "agent-flowdown-color",
+            binaryNames: [],
+            macApps: [.init("FlowDown.app", bundleID: "wiki.qaq.flow")],
+            docsURL: URL(string: "https://github.com/Lakr233/FlowDown")!
+        ),
+        ServerAgentDescriptor(
+            id: "kettu",
+            name: "Kettu",
+            category: .apps,
+            summary: "Desktop agent workspace built on top of codex app-server.",
+            iconAsset: "agent-kettu-color",
+            binaryNames: [],
+            macApps: [.init("Kettu.app")],
+            docsURL: URL(string: "https://kettu.sh")!
+        ),
+        ServerAgentDescriptor(
+            id: "kimi-code-desktop",
+            name: "Kimi Code Desktop",
+            category: .apps,
+            summary: "Desktop shell running the Kimi Code engine.",
+            iconAsset: "agent-kimi-code-desktop",
+            binaryNames: [],
+            macApps: [.init("Kimi Code Desktop.app"), .init("Kimi Code.app")],
+            docsURL: URL(string: "https://kimi.com")!
+        ),
+        ServerAgentDescriptor(
+            id: "lobehub",
+            name: "LobeHub",
+            category: .apps,
+            summary: "Open-source AI chat workspace and desktop client.",
+            iconAsset: "agent-lobehub-color",
+            binaryNames: [],
+            macApps: [.init("LobeHub.app"), .init("LobeChat.app")],
+            docsURL: URL(string: "https://lobehub.com")!
+        ),
+        ServerAgentDescriptor(
+            id: "raft",
+            name: "Raft",
+            category: .apps,
+            summary: "Slock's desktop agent runner powered by Pi.",
+            iconAsset: "agent-generic",
+            binaryNames: ["raft-daemon"],
+            macApps: [.init("Raft.app")],
+            docsURL: URL(string: "https://github.com/slock-ai/raft-computer")!
         ),
     ]
 
@@ -1554,23 +1994,55 @@ public enum ServerAgentProbe {
     /// runtime scanning so desktop GUI apps never cause false positives.
     public static func command(catalog: [ServerAgentDescriptor] = ServerAgentCatalog.all) -> String {
         var lines: [String] = [
+            "[ -n \"${ZSH_VERSION:-}\" ] && setopt nonomatch 2>/dev/null || true",
             "ORIG_PATH=\"$PATH\"",
-            "export PATH=\"$HOME/.local/bin:$HOME/.opencode/bin:$HOME/.npm-global/bin:$HOME/.bun/bin:$HOME/.cargo/bin:/usr/local/bin:/opt/homebrew/bin:$PATH\"",
+            "export PATH=\"$HOME/.local/bin:$HOME/.opencode/bin:$HOME/.npm-global/bin:$HOME/.bun/bin:$HOME/.cargo/bin:/usr/local/bin:/opt/homebrew/bin:/usr/sbin:/sbin:$PATH\"",
             "tamio_ver() { if command -v timeout >/dev/null 2>&1; then timeout 3 \"$@\" </dev/null 2>/dev/null; else \"$@\" </dev/null 2>/dev/null; fi | head -n 1 | tr '\\t\\r\\n' '   '; }",
             "tamio_real() { if command -v readlink >/dev/null 2>&1; then readlink -f \"$1\" 2>/dev/null || readlink \"$1\" 2>/dev/null || printf '%s' \"$1\"; else printf '%s' \"$1\"; fi; }",
             "tamio_check() { id=\"$1\"; bin=\"$2\"; shift 2; if p=$(command -v \"$bin\" 2>/dev/null); then off=1; if PATH=\"$ORIG_PATH\" command -v \"$bin\" >/dev/null 2>&1; then off=0; fi; r=$(tamio_real \"$p\"); v=$(tamio_ver \"$@\"); printf '\(marker)\\tBIN\\t%s\\t%s\\t%s\\t%s\\t%s\\n' \"$id\" \"$p\" \"$r\" \"$off\" \"$v\"; fi; }",
+            "tamio_os=$(uname -s 2>/dev/null || echo '')",
+            "tamio_check_file() { id=\"$1\"; p=\"$2\"; shift 2; if [ -x \"$p\" ] && [ -f \"$p\" ]; then dir=$(dirname \"$p\"); case \":$ORIG_PATH:\" in *:\"$dir\":*) off=0;; *) off=1;; esac; r=$(tamio_real \"$p\"); v=$(tamio_ver \"$p\" \"$@\"); printf '\(marker)\\tBIN\\t%s\\t%s\\t%s\\t%s\\t%s\\n' \"$id\" \"$p\" \"$r\" \"$off\" \"$v\"; fi; }",
+            "tamio_check_systemd() { [ \"$tamio_os\" = \"Linux\" ] || return 0; id=\"$1\"; unit=\"$2\"; shift 2; for f in /etc/systemd/system/\"$unit\"*.service /lib/systemd/system/\"$unit\"*.service /usr/lib/systemd/system/\"$unit\"*.service; do [ -r \"$f\" ] || continue; ep=$(sed -n 's/^ExecStart=[-@+:!]*//p' \"$f\" | head -n 1 | awk '{print $1}'); ep=\"${ep%\\\"}\"; ep=\"${ep#\\\"}\"; case \"$ep\" in */docker|*/podman|*/sh|*/bash|*/env) continue;; esac; if [ -n \"$ep\" ] && [ -x \"$ep\" ]; then tamio_check_file \"$id\" \"$ep\" \"$@\"; break; fi; done; }",
+            "tamio_check_mac_app() { [ \"$tamio_os\" = \"Darwin\" ] || return 0; id=\"$1\"; name=\"$2\"; want=\"$3\"; for p in \"/Applications/$name\" \"$HOME/Applications/$name\" \"/Applications/\"*\"/$name\"; do [ -d \"$p\" ] || continue; pl=\"$p/Contents/Info.plist\"; [ -r \"$pl\" ] || continue; bid=\"\"; ver=\"\"; if [ -x /usr/libexec/PlistBuddy ]; then bid=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' \"$pl\" 2>/dev/null || true); ver=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \"$pl\" 2>/dev/null || true); else bid=$(sed -n '/CFBundleIdentifier/{n;s/.*<string>\\(.*\\)<\\/string>.*/\\1/p;q;}' \"$pl\" 2>/dev/null || true); ver=$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\\(.*\\)<\\/string>.*/\\1/p;q;}' \"$pl\" 2>/dev/null || true); fi; if [ -n \"$want\" ] && [ -n \"$bid\" ] && [ \"$bid\" != \"$want\" ]; then continue; fi; printf '\(marker)\\tAPP\\t%s\\t%s\\t%s\\n' \"$id\" \"$p\" \"$ver\"; return 0; done; }",
+            "tamio_check_linux_dir() { [ \"$tamio_os\" = \"Linux\" ] || return 0; id=\"$1\"; dir=\"$2\"; req=\"$3\"; forb=\"$4\"; [ -d \"$dir\" ] || return 0; if [ -n \"$req\" ] && [ ! -e \"$dir/$req\" ]; then return 0; fi; if [ -n \"$forb\" ] && [ -e \"$dir/$forb\" ]; then return 0; fi; printf '\(marker)\\tAPP\\t%s\\t%s\\t\\n' \"$id\" \"$dir\"; }",
         ]
         for agent in catalog {
+            let verArgs: String = {
+                guard let vc = agent.versionCommand else { return "--version" }
+                let parts = vc.split(separator: " ", maxSplits: 1)
+                return parts.count == 2 ? String(parts[1]) : "--version"
+            }()
             for bin in agent.binaryNames {
-                let verCmd = agent.versionCommand ?? "\(bin) --version"
+                let verCmd = "\(bin.contains("$") ? "\"\(bin)\"" : bin) \(verArgs)"
                 let binArg = bin.contains("$") ? "\"\(bin)\"" : bin
                 lines.append("tamio_check \(agent.id) \(binArg) \(verCmd)")
                 if let latestCmd = agent.remoteLatestCommand {
                     lines.append("if command -v \(binArg) >/dev/null 2>&1; then lv=$(tamio_ver \(latestCmd)); if [ -n \"$lv\" ]; then printf '\(marker)\\tLATEST\\t%s\\t%s\\n' \(agent.id) \"$lv\"; fi; fi")
                 }
             }
+            for path in agent.extraPaths {
+                lines.append("tamio_check_file \(agent.id) \"\(path)\" \(verArgs)")
+            }
+            for unit in agent.systemdUnits {
+                lines.append("tamio_check_systemd \(agent.id) \(unit) \(verArgs)")
+            }
+            for app in agent.macApps {
+                let want = app.bundleID ?? ""
+                lines.append("tamio_check_mac_app \(agent.id) \"\(app.name)\" \"\(want)\"")
+            }
+            for lapp in agent.linuxApps {
+                let req = lapp.requiredFile ?? ""
+                let forb = lapp.forbiddenFile ?? ""
+                lines.append("tamio_check_linux_dir \(agent.id) \"\(lapp.dir)\" \"\(req)\" \"\(forb)\"")
+            }
+            for glob in agent.extensionGlobs {
+                let expanded = glob.hasPrefix("$HOME/")
+                    ? "\"$HOME\"/" + String(glob.dropFirst(6)).replacingOccurrences(of: " ", with: "\\ ")
+                    : glob.replacingOccurrences(of: " ", with: "\\ ")
+                lines.append("for p in \(expanded); do if [ -e \"$p\" ]; then printf '\(marker)\\tAPP\\t%s\\t%s\\t\\n' \(agent.id) \"$p\"; break; fi; done")
+            }
         }
-        lines.append("if command -v docker >/dev/null 2>&1; then docker ps -a --format '\(marker)\\tDOCKER\\t{{.Names}}\\t{{.Image}}' 2>/dev/null || true; fi")
+        lines.append("if command -v docker >/dev/null 2>&1; then docker ps -a --format '\(marker)\\tDOCKER\\t{{.Names}}\\t{{.Image}}' 2>/dev/null || true; fi; if command -v podman >/dev/null 2>&1; then podman ps -a --format '\(marker)\\tDOCKER\\t{{.Names}}\\t{{.Image}}' 2>/dev/null || true; fi")
         return lines.joined(separator: "; ")
     }
 
@@ -1583,6 +2055,7 @@ public enum ServerAgentProbe {
         }
 
         var binHits: [String: BinHit] = [:]
+        var appHits: [String: (path: String, version: String?)] = [:]
         var latestHits: [String: String] = [:]
         var dockerHits: [String: (name: String, image: String)] = [:]
         let byID = Dictionary(uniqueKeysWithValues: catalog.map { ($0.id, $0) })
@@ -1615,6 +2088,10 @@ public enum ServerAgentProbe {
                     let v = fields.count >= 4 ? fields[3].trimmingCharacters(in: .whitespacesAndNewlines) : ""
                     rawVer = v.isEmpty ? nil : String(v.prefix(80))
                 }
+                // Skip antonmedv/fx JSON viewer (v3x+) so only Vercel Labs' AI fx (0.x) matches.
+                if id == "fx" {
+                    guard let rv = rawVer, let ext = ServerAgentVersion.extract(from: rv), ext.hasPrefix("0.") else { continue }
+                }
                 binHits[id] = BinHit(path: path, realPath: real.isEmpty ? path : real, offPath: offPath, rawVersion: rawVer)
             case "LATEST":
                 guard fields.count >= 3 else { continue }
@@ -1624,6 +2101,14 @@ public enum ServerAgentProbe {
                 if let extracted = ServerAgentVersion.extract(from: raw) {
                     latestHits[id] = extracted
                 }
+            case "APP":
+                guard fields.count >= 3 else { continue }
+                let id = fields[1]
+                guard byID[id] != nil, appHits[id] == nil else { continue }
+                let path = fields[2].trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !path.isEmpty else { continue }
+                let ver = fields.count >= 4 ? fields[3].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+                appHits[id] = (path: path, version: ver.isEmpty ? nil : String(ver.prefix(80)))
             case "DOCKER":
                 guard fields.count >= 3 else { continue }
                 let name = fields[1].trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1644,13 +2129,16 @@ public enum ServerAgentProbe {
         return catalog.map { agent in
             let bin = binHits[agent.id]
             let docker = dockerHits[agent.id]
-            let isInstalled = bin != nil || docker != nil
+            let app = appHits[agent.id]
+            let isInstalled = bin != nil || docker != nil || app != nil
 
             let extractedVersion: String?
             if let raw = bin?.rawVersion {
                 extractedVersion = ServerAgentVersion.extract(from: raw) ?? raw
             } else if let image = docker?.image, let tag = dockerTag(from: image) {
                 extractedVersion = tag
+            } else if let appVer = app?.version {
+                extractedVersion = ServerAgentVersion.extract(from: appVer) ?? appVer
             } else {
                 extractedVersion = nil
             }
@@ -1660,6 +2148,8 @@ public enum ServerAgentProbe {
                 method = inferMethod(for: agent, path: bin.path, realPath: bin.realPath)
             } else if docker != nil {
                 method = .docker
+            } else if app != nil {
+                method = .appBundle
             } else {
                 method = nil
             }
@@ -1668,10 +2158,10 @@ public enum ServerAgentProbe {
                 descriptor: agent,
                 isInstalled: isInstalled,
                 version: extractedVersion,
-                rawVersion: bin?.rawVersion,
+                rawVersion: bin?.rawVersion ?? app?.version,
                 latestVersion: latestHits[agent.id],
-                binaryPath: bin?.path,
-                realPath: bin?.realPath,
+                binaryPath: bin?.path ?? (docker == nil ? app?.path : nil),
+                realPath: bin?.realPath ?? (docker == nil ? app?.path : nil),
                 installMethod: method,
                 offPath: bin?.offPath ?? false,
                 containerName: docker?.name,
@@ -1696,7 +2186,10 @@ public enum ServerAgentProbe {
         if combined.contains("/cellar/") || combined.contains("/caskroom/") || combined.contains("/opt/homebrew/") || combined.contains("/linuxbrew/") {
             return .homebrew
         }
-        if descriptor.category == .ops, descriptor.dockerImage != nil, !descriptor.binaryNames.isEmpty {
+        if descriptor.category == .ops,
+           !descriptor.binaryNames.isEmpty,
+           descriptor.dockerImage != nil || lowerPath.hasPrefix("/opt/") || lowerPath.hasPrefix("/usr/local/bin/") || lowerPath.contains("prometheus-node-exporter")
+        {
             return .script
         }
         return .unknown

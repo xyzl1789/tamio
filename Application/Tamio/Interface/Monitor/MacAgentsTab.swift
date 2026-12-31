@@ -289,13 +289,13 @@ final class MacAgentsViewController: NSViewController {
             statuses: statuses,
             initialFilter: filter.rawValue,
             operationFor: { [weak self] id in self?.operations[id] },
-            onStartOperation: { [weak self] status in
+            onStartOperation: { [weak self] status, command in
                 self?.startOperation(
                     id: status.id,
                     kind: .install,
                     title: String(localized: "Installing \(status.descriptor.name)"),
                     iconAsset: status.descriptor.iconAsset,
-                    command: status.descriptor.installCommand ?? ""
+                    command: command
                 )
             },
             onOpenLog: { [weak self] op in
@@ -411,6 +411,8 @@ final class MacAgentsViewController: NSViewController {
             let totalInstalled = statuses.filter(\.isInstalled).count
             if totalInstalled == 0 {
                 summaryLabel.stringValue = String(localized: "No agents installed")
+            } else if checkingLatest {
+                summaryLabel.stringValue = String(localized: "\(totalInstalled) installed · Checking updates…")
             } else if updatesCount > 0 {
                 summaryLabel.stringValue = String(localized: "\(totalInstalled) installed · \(updatesCount) update available")
             } else {
@@ -844,9 +846,11 @@ private final class MacAgentRowView: NSView, NSGestureRecognizerDelegate {
             if let ver = status.version {
                 verParts.append(ver.hasPrefix("v") ? ver : "v\(ver)")
             }
-            if let latest = status.latestVersion {
+            if status.hasUpdate, let latest = status.latestVersion {
                 let latText = latest.hasPrefix("v") ? latest : "v\(latest)"
                 verParts.append(String(localized: "Latest \(latText)"))
+            } else if status.isUpToDate {
+                verParts.append(String(localized: "Up to date"))
             } else if checkingLatest && status.descriptor.latestSource != nil {
                 verParts.append(String(localized: "Checking latest…"))
             } else {
@@ -949,16 +953,21 @@ private final class MacAgentRowView: NSView, NSGestureRecognizerDelegate {
             actionStyle = .primary
             actionIcon = "arrow.down.circle"
             actionEnabled = desc.installCommand != nil
+        } else if status.hasUpdate, status.updateCommand != nil {
+            actionTitle = String(localized: "Update")
+            actionStyle = .primary
+            actionIcon = "arrow.up.circle.fill"
+            actionEnabled = true
+        } else if status.isUpToDate {
+            actionTitle = String(localized: "Up to date")
+            actionStyle = .secondary
+            actionIcon = "checkmark.circle.fill"
+            actionEnabled = false
         } else if status.updateCommand == nil {
             actionTitle = String(localized: "Installed")
             actionStyle = .secondary
             actionIcon = "checkmark.circle"
             actionEnabled = false
-        } else if status.hasUpdate {
-            actionTitle = String(localized: "Update")
-            actionStyle = .primary
-            actionIcon = "arrow.up.circle.fill"
-            actionEnabled = true
         } else {
             actionTitle = String(localized: "Update")
             actionStyle = .secondary
@@ -1040,7 +1049,14 @@ private final class MacAgentRowView: NSView, NSGestureRecognizerDelegate {
             iconBox.layer?.backgroundColor = ServerAgentLogo.platformSurfaceColor(for: desc.iconAsset).cgColor
             methodBg.layer?.backgroundColor = RXNativeColor.inkTertiary.withAlphaComponent(0.14).cgColor
             methodLabel.textColor = RXNativeColor.inkSecondary
-            let verColor = status.hasUpdate ? RXNativeColor.accent : RXNativeColor.success
+            let verColor: NSColor
+            if status.hasUpdate {
+                verColor = RXNativeColor.accent
+            } else if status.isUpToDate {
+                verColor = RXNativeColor.success
+            } else {
+                verColor = RXNativeColor.inkSecondary
+            }
             versionBg.layer?.backgroundColor = verColor.withAlphaComponent(0.14).cgColor
             versionLabel.textColor = verColor
             offPathBg.layer?.backgroundColor = RXNativeColor.warning.withAlphaComponent(0.16).cgColor
@@ -1161,7 +1177,7 @@ private final class MacAgentCatalogSheetController: NSViewController, NSSearchFi
     private var filter: String
     private var query = ""
     private let operationFor: (String) -> MacAgentOperation?
-    private let onStartOperation: (ServerAgentStatus) -> Void
+    private let onStartOperation: (ServerAgentStatus, String) -> Void
     private let onOpenLog: (MacAgentOperation) -> Void
 
     private let filterPicker = RXMailCategoryPickerView(compact: true, scrollEnabled: false)
@@ -1176,7 +1192,7 @@ private final class MacAgentCatalogSheetController: NSViewController, NSSearchFi
         statuses: [ServerAgentStatus],
         initialFilter: String,
         operationFor: @escaping (String) -> MacAgentOperation?,
-        onStartOperation: @escaping (ServerAgentStatus) -> Void,
+        onStartOperation: @escaping (ServerAgentStatus, String) -> Void,
         onOpenLog: @escaping (MacAgentOperation) -> Void
     ) {
         self.machine = machine
@@ -1401,15 +1417,47 @@ private final class MacAgentCatalogSheetController: NSViewController, NSSearchFi
 
     private func handleInstall(_ status: ServerAgentStatus) {
         let desc = status.descriptor
+        if desc.installOptions.count > 1 {
+            let menu = NSMenu(title: String(localized: "Choose Install Method"))
+            for (idx, opt) in desc.installOptions.enumerated() {
+                let item = NSMenuItem(title: opt.label, action: #selector(installOptionPicked(_:)), keyEquivalent: "")
+                item.target = self
+                item.toolTip = opt.command
+                item.representedObject = (status, opt)
+                item.tag = idx
+                menu.addItem(item)
+            }
+            if let anchor = rowViews[status.id] {
+                let point = NSPoint(x: anchor.bounds.maxX - 96, y: anchor.bounds.midY)
+                menu.popUp(positioning: nil, at: point, in: anchor)
+            } else {
+                NSMenu.popUpContextMenu(menu, with: NSApp.currentEvent ?? NSEvent(), for: view)
+            }
+            return
+        }
         guard let cmd = desc.installCommand else {
             NSWorkspace.shared.open(desc.docsURL)
             return
         }
-        if desc.isInteractive {
+        executeInstall(status: status, command: cmd, isInteractive: desc.isInteractive, note: desc.installNote)
+    }
+
+    @objc private func installOptionPicked(_ sender: NSMenuItem) {
+        guard let pair = sender.representedObject as? (ServerAgentStatus, ServerAgentInstallOption) else { return }
+        executeInstall(
+            status: pair.0,
+            command: pair.1.command,
+            isInteractive: pair.1.isInteractive,
+            note: pair.1.note ?? pair.0.descriptor.installNote
+        )
+    }
+
+    private func executeInstall(status: ServerAgentStatus, command cmd: String, isInteractive: Bool, note: String?) {
+        if isInteractive {
             let alert = NSAlert()
             alert.alertStyle = .informational
             alert.messageText = String(localized: "Interactive Setup Required")
-            alert.informativeText = "\(desc.installNote ?? String(localized: "This installer prompts for configuration values in a terminal."))\n\n\(cmd)"
+            alert.informativeText = "\(note ?? String(localized: "This installer prompts for configuration values in a terminal."))\n\n\(cmd)"
             alert.addButton(withTitle: String(localized: "Open in Terminal"))
             alert.addButton(withTitle: String(localized: "Copy Command"))
             alert.addButton(withTitle: String(localized: "Cancel"))
@@ -1431,7 +1479,7 @@ private final class MacAgentCatalogSheetController: NSViewController, NSSearchFi
             return
         }
 
-        onStartOperation(status)
+        onStartOperation(status, cmd)
     }
 
     @objc private func closeTapped() {
