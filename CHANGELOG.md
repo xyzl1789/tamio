@@ -13,6 +13,20 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-31
+
+### Added
+- **Ported the remaining Magpie client catalog and multi-method Ops agent installs.** Expanded the **Agents** catalog from 115 to **128** entries by porting all 13 remaining agents/clients from `yetone/magpie` (`amp`, `hindsight`, `proval`, `magpie`, `bob`, `catpaw`, `delta`, `dimcode`, `flowdown`, `kettu`, `kimi-code-desktop`, `lobehub`, `raft`, skipping system `curl` and internal `memory`) using existing bundled icons, and populated binaries for `fx` (with `0.x` filtering to avoid JSON viewer collisions), `morph`, `nanobot`, and `prime-agent`. Added `ServerAgentInstallOption` install method menus (native iOS action sheet / macOS `NSMenu`) across all 6 Ops agents—offering Docker, Podman, APT, Homebrew, official/legacy scripts, and Docker Swarm—plus Docker/Podman detection for `proval` and 5-language localizations.
+- **macOS `.app` bundle, Linux desktop, and IDE extension detection.** Added `ServerAgentMacApp` scanning (`/Applications`, `~/Applications`, and one-level subdirectories via `PlistBuddy` with `CFBundleIdentifier` verification), `ServerAgentLinuxApp` directory checks (with marker rules separating `dsh` and DataElement `dsh-desktop`), and IDE extension globs (`zoo-code`, `copilot-jetbrains`, `air-ide`). Added `ServerAgentInstallMethod.appBundle` with `BIN > DOCKER > APP` precedence and disabled `updateCommand` / `uninstallCommand` for app bundles and extensions so desktop apps are never overwritten or deleted by CLI commands.
+- **Dynamic file-mode right-click context menus in SFTP (#23).** Added dynamic context-menu actions matching file mode and selection in the SFTP file browser.
+
+### Changed
+- **Clearer “Up to date” and checking states on macOS and iOS Agents pages.** Added `ServerAgentStatus.isUpToDate` (requiring comparable semantic versions on both sides so non-semver Docker tags like `portainer/agent:lts` are not mislabeled). Installed rows now highlight updates in accent blue (`Latest vX.Y.Z` + active **Update** button), display green **Up to date** with a muted disabled capsule when current, and show **Checking updates…** in the summary header while fetching latest versions (widening iOS action/ring slots to `76pt` to prevent wrapping or truncation).
+
+### Fixed
+- **Fixed Ops agent detection and `zsh` glob aborts during SSH probing.** Added `[ -n "${ZSH_VERSION:-}" ] && setopt nonomatch 2>/dev/null || true` so unmatched globs never abort the probe on macOS/Linux `zsh` login shells. Expanded Ops agent detection with `/usr/sbin:/sbin` in `PATH`, common `/opt/...`, Debian `prometheus-node-exporter`, Homebrew, and `$HOME` paths, read-only `systemd` `ExecStart=` inspection (skipping wrapper binaries like `docker`/`sh`/`env`), independent `docker ps -a` and `podman ps -a` scans, underscore/hyphen/repo Docker pattern variants, and actual matched binary names for `--version`.
+- **Fixed Dark Mode dynamic `CALayer` colors (#20), SFTP/no-metrics connection status (#21), and terminal syntax highlighting (#22).** Resolved dynamic layer colors under `effectiveAppearance`, distinguished connected SFTP/no-metrics hosts from connecting, and fixed SGR/CSI state tracking, chunk buffering, and Settings localization in terminal syntax highlighting.
+
 ## [1.1.2] - 2026-12-31
 
 ### Added
